@@ -37,6 +37,25 @@ flyctl secrets set \
   GOOGLE_CALENDAR_ID="your-calendar-id@group.calendar.google.com"
 ```
 
+## Switching from Todoist to Nudge
+
+planning-agent reads and writes tasks in Todoist until
+`NUDGE_API_TOKEN` is set; from then on it uses Nudge
+(https://nudge-gtd.fly.dev, or `NUDGE_URL`) for everything: the
+chat tools through Nudge's `/mcp` server, the context snapshot and
+the nightly replan through its REST API. `TODOIST_API_KEY` is then
+ignored. To cut over, after the final Todoist import into Nudge:
+
+```bash
+# In Nudge: make a token named planning-agent (see Nudge's docs)
+flyctl secrets set NUDGE_API_TOKEN="<the planning-agent token>"
+# Check the nightly replan against Nudge without writing
+curl -X POST -H "Authorization: Bearer $NIGHTLY_REPLAN_TOKEN" \
+  "https://planning-agent.fly.dev/internal/nightly-replan?dry_run=true"
+```
+
+To go back to Todoist, `flyctl secrets unset NUDGE_API_TOKEN`.
+
 ## Deploy
 
 ### Continuous deployment (automatic)

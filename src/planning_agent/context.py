@@ -16,9 +16,12 @@ from .auth import save_credentials as _save_credentials
 from .config import (
     GOOGLE_CALENDAR_CREDENTIALS,
     GOOGLE_CALENDAR_ID,
+    NUDGE_API_TOKEN,
+    NUDGE_URL,
     TODOIST_API_KEY,
     USER_TZ,
 )
+from .nudge_client import INBOX_PROJECT_LINE, NudgeClient, NudgeItem
 
 CALENDAR_NEEDS_RECONNECT = (
     "(Google Calendar needs reconnect)"
@@ -163,6 +166,83 @@ def _fetch_todoist_snapshot(
     return "\n".join(lines), n_overdue, n_upcoming
 
 
+def _snapshot_lines(
+    overdue: list[str],
+    upcoming: list[str],
+    days_ahead: int,
+) -> str:
+    """Render overdue and upcoming task lines as the snapshot."""
+    lines: list[str] = []
+    if overdue:
+        lines.append(f"Overdue ({len(overdue)}):")
+        lines.extend(f"  {line}" for line in overdue)
+    if upcoming:
+        if days_ahead == 0:
+            header = f"\nToday ({len(upcoming)}):"
+        else:
+            header = (
+                f"\nNext {days_ahead} days"
+                f" ({len(upcoming)}):"
+            )
+        lines.append(header)
+        lines.extend(f"  {line}" for line in upcoming)
+    lines.append(
+        f"\nTotal: {len(overdue)} overdue,"
+        f" {len(upcoming)} upcoming"
+    )
+    return "\n".join(lines)
+
+
+def _nudge_sort_key(item: NudgeItem) -> tuple[str, str, str]:
+    return (
+        item.due_date.isoformat() if item.due_date else "",
+        item.due_time or "",
+        item.title.lower(),
+    )
+
+
+def _fetch_nudge_snapshot(
+    client: NudgeClient,
+    days_ahead: int = 14,
+) -> tuple[str, int, int]:
+    """Nudge's counterpart of ``_fetch_todoist_snapshot``.
+
+    Overdue is due before today; upcoming is due from today to
+    ``days_ahead`` days ahead, both included. Lines use the
+    format of Nudge's MCP tools, which is the Todoist one.
+    """
+    try:
+        items = client.open_items()
+    except Exception as exc:
+        return f"Error loading tasks from Nudge: {exc}", 0, 0
+
+    today = datetime.now(ZoneInfo(USER_TZ)).date()
+    end = today + timedelta(days=days_ahead)
+    dated = sorted(
+        (i for i in items if i.due_date is not None),
+        key=_nudge_sort_key,
+    )
+    overdue = [
+        i.line() for i in dated
+        if i.due_date is not None and i.due_date < today
+    ]
+    upcoming = [
+        i.line() for i in dated
+        if i.due_date is not None and today <= i.due_date <= end
+    ]
+    return (
+        _snapshot_lines(overdue, upcoming, days_ahead),
+        len(overdue),
+        len(upcoming),
+    )
+
+
+def fetch_nudge_snapshot(days_ahead: int = 14) -> tuple[str, int, int]:
+    """Open a client from config and fetch the snapshot."""
+    with NudgeClient(NUDGE_URL, NUDGE_API_TOKEN) as client:
+        return _fetch_nudge_snapshot(client, days_ahead)
+
+
 def fetch_calendar_snapshot(days: int = 14) -> str:
     """Fetch next ``days`` days of Google Calendar events.
 
@@ -304,7 +384,13 @@ def build_context(lazy: bool = False) -> PlanningContext:
     n_overdue = 0
     n_upcoming = 0
 
-    if TODOIST_API_KEY:
+    if NUDGE_API_TOKEN:
+        snapshot, n_overdue, n_upcoming = fetch_nudge_snapshot()
+        todoist_snapshot = (
+            LAZY_TODOIST_PLACEHOLDER if lazy else snapshot
+        )
+        inbox_project = INBOX_PROJECT_LINE
+    elif TODOIST_API_KEY:
         api = TodoistAPI(TODOIST_API_KEY)
         # Lazy mode still fetches from Todoist: the API is free
         # and we want exact counts in the shape summary (#74).

@@ -285,6 +285,7 @@ class TestRunNightly(unittest.TestCase):
         mock_api_cls: MagicMock,
     ) -> None:
         mock_config.TODOIST_API_KEY = "fake-key"
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -317,6 +318,7 @@ class TestRunNightly(unittest.TestCase):
         mock_api_cls: MagicMock,
     ) -> None:
         mock_config.TODOIST_API_KEY = "fake-key"
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -338,6 +340,7 @@ class TestRunNightly(unittest.TestCase):
         mock_api_cls: MagicMock,
     ) -> None:
         mock_config.TODOIST_API_KEY = "fake-key"
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -371,6 +374,8 @@ class TestRunNightly(unittest.TestCase):
         from planning_context import deferrals
 
         mock_config.TODOIST_API_KEY = "fake-key"
+
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -412,6 +417,7 @@ class TestRunNightly(unittest.TestCase):
         """A reschedule_task that raises must not appear in
         the returned ``planned_moves`` list."""
         mock_config.TODOIST_API_KEY = "fake-key"
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -455,6 +461,8 @@ class TestRunNightly(unittest.TestCase):
         from planning_context import deferrals
 
         mock_config.TODOIST_API_KEY = "fake-key"
+
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -488,6 +496,8 @@ class TestRunNightly(unittest.TestCase):
         from planning_context import deferrals
 
         mock_config.TODOIST_API_KEY = "fake-key"
+
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -525,6 +535,8 @@ class TestRunNightly(unittest.TestCase):
         from planning_context import rules
 
         mock_config.TODOIST_API_KEY = "fake-key"
+
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
         mock_config.NIGHTLY_DEFAULT_CAPACITY_HOURS = 50.0
         mock_config.NIGHTLY_DEFAULT_TASK_HOURS = 1.0
@@ -597,6 +609,7 @@ class TestCliParsing(unittest.TestCase):
         mock_config: MagicMock,
     ) -> None:
         mock_config.TODOIST_API_KEY = ""
+        mock_config.NUDGE_API_TOKEN = ""
         mock_config.USER_TZ = "America/New_York"
 
         from planning_agent.main_nightly import (

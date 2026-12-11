@@ -9,6 +9,14 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 TODOIST_API_KEY = os.environ.get("TODOIST_API_KEY", "")
+
+# Nudge (kpanko/nudge) replaces Todoist. Setting NUDGE_API_TOKEN
+# switches every task read and write to Nudge; without it,
+# planning-agent keeps using Todoist.
+NUDGE_URL = os.environ.get(
+    "NUDGE_URL", "https://nudge-gtd.fly.dev"
+).rstrip("/")
+NUDGE_API_TOKEN = os.environ.get("NUDGE_API_TOKEN", "")
 USER_TZ = os.environ.get("USER_TZ", "America/New_York")
 
 # Web auth

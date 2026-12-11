@@ -20,6 +20,7 @@ from todoist_scheduler.overdue import fetch_overdue_tasks
 from todoist_scheduler.reschedule import reschedule_task
 
 from planning_agent.horizons import PlaceableTask, place_in_horizon
+from planning_agent.nudge_client import NudgeClient, NudgeItem
 
 
 # Matches "<num> hr[s]/week" or "<num> hour[s] per week".
@@ -117,11 +118,138 @@ def plan_nightly(
     return [(t, placements[t.id]) for t in overdue]
 
 
+def select_nudge_overdue(
+    items: list[NudgeItem],
+    today: date,
+    ignore_tag: str,
+) -> list[NudgeItem]:
+    """Nudge's counterpart of ``fetch_overdue_tasks``.
+
+    Open items due before today, leaving out high priority (p1)
+    items, items marked not to be rescheduled automatically, and
+    items carrying a context named *ignore_tag* (Todoist's label
+    for the same, in case an import kept it as a context).
+    """
+    tag = ignore_tag.lower()
+    return [
+        i for i in items
+        if i.due_date is not None
+        and i.due_date < today
+        and i.priority != "high"
+        and not i.do_not_auto_reschedule
+        and tag not in (c.lower() for c in i.context_names)
+    ]
+
+
+def plan_nightly_nudge(
+    overdue: list[NudgeItem],
+    today: date,
+    capacity_hours: float,
+    default_task_hours: float,
+) -> list[tuple[NudgeItem, date]]:
+    """Place each overdue Nudge item into the tiered horizon.
+
+    Nudge has no durations or deadlines yet, so every item takes
+    *default_task_hours* and none has a deadline.
+    """
+    if not overdue:
+        return []
+    placements = place_in_horizon(
+        [
+            PlaceableTask(
+                id=i.id,
+                duration_hours=default_task_hours,
+                deadline=None,
+            )
+            for i in overdue
+        ],
+        capacity_hours_per_week=capacity_hours,
+        today=today,
+    )
+    return [(i, placements[i.id]) for i in overdue]
+
+
+def _run_nightly_nudge(
+    dry_run: bool,
+) -> list[tuple[str, str, date]]:
+    """The nightly replan against Nudge."""
+    today = datetime.now(
+        ZoneInfo(config.USER_TZ)
+    ).date()
+    logging.info(
+        "Nightly replan (Nudge) starting for %s (dry_run=%s)",
+        today,
+        dry_run,
+    )
+    with NudgeClient(
+        config.NUDGE_URL, config.NUDGE_API_TOKEN,
+    ) as client:
+        overdue = select_nudge_overdue(
+            client.open_items(), today, IGNORE_TASK_TAG,
+        )
+        logging.info(
+            "Found %d overdue task(s).", len(overdue),
+        )
+        if not overdue:
+            logging.info("Nothing to reschedule.")
+            return []
+
+        if not dry_run:
+            deferrals.record_overdue_today(
+                {i.id for i in overdue}, today,
+            )
+
+        capacity = _parse_capacity_from_rules(
+            rules.read_rules(),
+            fallback=config.NIGHTLY_DEFAULT_CAPACITY_HOURS,
+        )
+        logging.info(
+            "Planning against %.1f hr/week capacity.", capacity,
+        )
+        placements = plan_nightly_nudge(
+            overdue,
+            today=today,
+            capacity_hours=capacity,
+            default_task_hours=config.NIGHTLY_DEFAULT_TASK_HOURS,
+        )
+
+        moves: list[tuple[str, str, date]] = []
+        for item, day in placements:
+            if dry_run:
+                moves.append((item.id, item.title, day))
+                logging.info(
+                    "[DRY RUN] Would reschedule '%s' -> %s",
+                    item.title,
+                    day,
+                )
+                continue
+            try:
+                # Keep the time of day; Nudge keeps the repeat rule.
+                client.reschedule(item.id, day, item.due_time)
+            except Exception:
+                logging.exception(
+                    "Failed to reschedule '%s' (%s)",
+                    item.title,
+                    item.id,
+                )
+                continue
+            moves.append((item.id, item.title, day))
+            logging.info(
+                "Rescheduled '%s' -> %s", item.title, day,
+            )
+
+    logging.info(
+        "Nightly replan complete: %d task(s) moved.",
+        len(moves),
+    )
+    return moves
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="planning-agent-nightly",
         description=(
-            "Reschedule overdue Todoist tasks forward,"
+            "Reschedule overdue tasks forward,"
             " spreading them across upcoming days."
         ),
     )
@@ -130,7 +258,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Print planned changes without writing"
-            " to Todoist."
+            " to Nudge or Todoist."
         ),
     )
     parser.add_argument(
@@ -150,8 +278,13 @@ async def run_nightly(
     Returns a list of (task_id, content, target_day) for tasks
     that were (or would be) rescheduled.
     """
+    if config.NUDGE_API_TOKEN:
+        return await asyncio.to_thread(_run_nightly_nudge, dry_run)
+
     if not config.TODOIST_API_KEY:
-        logging.error("TODOIST_API_KEY is not set.")
+        logging.error(
+            "Neither NUDGE_API_TOKEN nor TODOIST_API_KEY is set."
+        )
         sys.exit(1)
 
     api = TodoistAPI(config.TODOIST_API_KEY)

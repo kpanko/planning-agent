@@ -58,8 +58,9 @@ from todoist_api_python.api import TodoistAPI
 from todoist_mcp import tools as _tools
 from todoist_mcp.tools import RescheduleItem
 
-from .config import TODOIST_API_KEY
+from .config import NUDGE_API_TOKEN, NUDGE_URL, TODOIST_API_KEY
 from .context import PlanningContext, fetch_calendar_snapshot
+from .nudge_tools import register_nudge_tools
 
 
 
@@ -129,6 +130,28 @@ def _make_run_tool(debug_fn: DebugFn | None) -> RunToolFn:
             raise
 
     return _run_tool
+
+
+def register_task_tools(
+    agent: Agent[PlanningContext, str],
+    confirm: ConfirmFn,
+    debug_fn: DebugFn | None,
+) -> None:
+    """Give the agent the task tools: Nudge's when
+    ``NUDGE_API_TOKEN`` is set, Todoist's otherwise.
+
+    Both offer the same nine tools under the same names.
+    """
+    if NUDGE_API_TOKEN:
+        register_nudge_tools(
+            agent,
+            confirm,
+            debug_fn,
+            base_url=NUDGE_URL,
+            token=NUDGE_API_TOKEN,
+        )
+    else:
+        register_todoist_tools(agent, confirm, debug_fn)
 
 
 def register_todoist_tools(

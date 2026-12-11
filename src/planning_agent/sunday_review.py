@@ -35,7 +35,7 @@ from .agent import (
     register_fuzzy_tools,
     register_observation_tools,
     register_rules_tools,
-    register_todoist_tools,
+    register_task_tools,
     register_values_tool,
 )
 from .config import LLM_MODEL
@@ -86,7 +86,7 @@ def _render_sunday_context(deps: PlanningContext) -> str:
 ### Long-deferred tasks (180+ days, consider deletion)
 {deps.deferral_summary.strip() or "(none)"}
 
-### Todoist projects
+### Projects
 {deps.inbox_project}
 When the user asks about Inbox tasks, pass this ID as
 `project_id` to `find_tasks` — do not call `get_projects()`
@@ -143,7 +143,7 @@ def create_sunday_agent(
             )
         return block
 
-    register_todoist_tools(sunday_agent, confirm_fn, debug_fn)
+    register_task_tools(sunday_agent, confirm_fn, debug_fn)
     register_rules_tools(sunday_agent, confirm_fn, debug_fn)
     register_observation_tools(
         sunday_agent, confirm_fn, debug_fn
@@ -202,13 +202,13 @@ Produce concrete decisions, not options.
 
 ## P1 tasks are protected
 
-The `reschedule_tasks` tool refuses to move any task at Todoist
+The `reschedule_tasks` tool refuses to move any task at
 priority P1 — the refusal comes back as
 `✗ <id>: PriorityProtectedError` in the per-task results. Don't
 propose rescheduling a P1. If a P1 is overdue and you think it
 should move, ask the user to either downgrade the priority first
 or do the move manually. Leaving a P1 overdue is a deliberate
-signal — Todoist sorts overdue P1s to the top of Today.
+signal — overdue P1s sort to the top of Today.
 
 ## Rules and observations
 
@@ -239,11 +239,11 @@ proposal. Do not delete without confirmation.
 
 ## Tools you have
 
-Scheduling and Todoist:
+Scheduling and tasks:
 - `reschedule_tasks(items)` — change due dates on one or more
   tasks (preserves recurrence + reminders). Always use this
   for date changes, never `update_task`.
-- `find_tasks(query)` — search Todoist tasks.
+- `find_tasks(query)` — search tasks (Todoist filter syntax).
 - `complete_task`, `delete_task`, `update_task`, `add_task`,
   `find_tasks_by_date`, `get_task`, `get_projects` are also
   available.
