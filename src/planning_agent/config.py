@@ -101,3 +101,7 @@ LLM_MODEL = os.environ.get("LLM_MODEL", _default_main)
 EXTRACTION_MODEL = os.environ.get(
     "EXTRACTION_MODEL", _default_extraction
 )
+
+# Output cap for the chat agents, thinking included. Above about
+# 21,000 the Anthropic SDK refuses a request that does not stream.
+MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "16000"))
