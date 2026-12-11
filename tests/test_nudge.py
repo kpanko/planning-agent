@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import date, timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -46,6 +47,8 @@ def _raw_item(
     contexts: list[str] | None = None,
     repeat: bool = False,
     no_auto: bool = False,
+    duration: int | None = None,
+    deadline: str | None = None,
 ) -> dict[str, Any]:
     return {
         "id": item_id,
@@ -57,6 +60,8 @@ def _raw_item(
         "contextIds": contexts or [],
         "deferUntil": None,
         "doNotAutoReschedule": no_auto,
+        "duration": duration,
+        "deadline": deadline,
         "due": {"date": due, "time": time} if due else None,
         "repeat": (
             {
@@ -155,6 +160,28 @@ class TestNudgeClient:
         assert b.line() == (
             f"[{ID_B}] Idea | due: no due date | p4"
             " | list: someday"
+        )
+
+    def test_duration_and_deadline_are_read_and_shown(self) -> None:
+        fake = FakeNudge([
+            _raw_item(
+                ID_A, "File taxes", "2026-03-02",
+                duration=90, deadline="2026-04-15",
+            ),
+            _raw_item(ID_B, "Floss", None, duration=5, lst="someday"),
+        ])
+        with fake.client() as client:
+            a, b = client.open_items()
+        assert a.duration_minutes == 90
+        assert a.deadline == date(2026, 4, 15)
+        assert a.line() == (
+            f"[{ID_A}] File taxes | due: 2026-03-02 | p4"
+            " | duration: 1h 30m | deadline: 2026-04-15"
+        )
+        assert b.deadline is None
+        assert b.line() == (
+            f"[{ID_B}] Floss | due: no due date | p4"
+            " | list: someday | duration: 5m"
         )
 
     def test_reschedule_sends_date_time_and_idempotency_key(
@@ -365,6 +392,52 @@ class TestNightlyNudge:
         )
         assert [i.id for i, _ in placed] == ["0", "1", "2"]
         assert all(day >= today for _, day in placed)
+
+    def test_plan_uses_duration_and_deadline(self) -> None:
+        from planning_agent.main_nightly import plan_nightly_nudge
+
+        today = date(2026, 3, 10)
+        deadline = today + timedelta(days=2)
+        late = today - timedelta(days=1)
+
+        def place(items: list[NudgeItem]) -> dict[str, date]:
+            return {
+                i.id: day for i, day in plan_nightly_nudge(
+                    items, today=today,
+                    capacity_hours=10.0, default_task_hours=1.0,
+                )
+            }
+
+        # Two 1-hour tasks share a week; two 6-hour ones cannot.
+        short = place([_item("a", late), _item("b", late)])
+        long = place([
+            _item("a", late, duration_minutes=360),
+            _item("b", late, duration_minutes=360),
+        ])
+        assert abs((short["b"] - short["a"]).days) < 7
+        assert abs((long["b"] - long["a"]).days) >= 1
+        assert max(long.values()) > max(short.values())
+
+        placed = place([_item("due", late, deadline=deadline)])
+        assert today <= placed["due"] <= deadline
+
+    def test_missed_deadline_is_logged_and_placed_today(
+        self, caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from planning_agent.main_nightly import plan_nightly_nudge
+
+        today = date(2026, 3, 10)
+        item = _item(
+            "late", today - timedelta(days=2),
+            deadline=today - timedelta(days=1),
+        )
+        with caplog.at_level(logging.WARNING):
+            placed = plan_nightly_nudge(
+                [item], today=today,
+                capacity_hours=10.0, default_task_hours=1.0,
+            )
+        assert placed == [(item, today)]
+        assert "Deadline missed for late" in caplog.text
 
     def _config(self) -> MagicMock:
         cfg = MagicMock()

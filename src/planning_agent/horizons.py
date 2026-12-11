@@ -33,7 +33,8 @@ def place_in_horizon(
 
     Behaviour:
     - Tasks with a hard ``deadline`` are placed on or before
-      that date, taking priority over the weekly capacity.
+      that date, taking priority over the weekly capacity; a
+      deadline already past lands on ``today``.
     - Other tasks are placed in the earliest week with
       remaining capacity, starting from the week containing
       ``today``.
@@ -62,7 +63,9 @@ def place_in_horizon(
 
     for t in deadline_tasks:
         assert t.deadline is not None
-        target = t.deadline
+        # A deadline already missed lands today, the soonest a
+        # replan can move it: never on a day already past.
+        target = max(t.deadline, today)
         placements[t.id] = target
         wk = _week_start(target)
         week_used[wk] = (

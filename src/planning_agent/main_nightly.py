@@ -110,6 +110,13 @@ def plan_nightly(
         _task_to_placeable(t, default_hours=default_task_hours)
         for t in overdue
     ]
+    for p in placeables:
+        if p.deadline is not None and p.deadline < today:
+            logging.warning(
+                "Deadline missed for %s (was %s); placing it today.",
+                p.id,
+                p.deadline.isoformat(),
+            )
     placements = place_in_horizon(
         placeables,
         capacity_hours_per_week=capacity_hours,
@@ -149,17 +156,29 @@ def plan_nightly_nudge(
 ) -> list[tuple[NudgeItem, date]]:
     """Place each overdue Nudge item into the tiered horizon.
 
-    Nudge has no durations or deadlines yet, so every item takes
-    *default_task_hours* and none has a deadline.
+    An item takes its Nudge duration, or *default_task_hours* if
+    it has none; its Nudge deadline is the hard limit, as Todoist's
+    is in ``plan_nightly``.
     """
     if not overdue:
         return []
+    for i in overdue:
+        if i.deadline is not None and i.deadline < today:
+            logging.warning(
+                "Deadline missed for %s (was %s); placing it today.",
+                i.id,
+                i.deadline.isoformat(),
+            )
     placements = place_in_horizon(
         [
             PlaceableTask(
                 id=i.id,
-                duration_hours=default_task_hours,
-                deadline=None,
+                duration_hours=(
+                    i.duration_minutes / 60.0
+                    if i.duration_minutes is not None
+                    else default_task_hours
+                ),
+                deadline=i.deadline,
             )
             for i in overdue
         ],

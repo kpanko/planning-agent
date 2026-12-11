@@ -56,6 +56,10 @@ class NudgeItem:
     due_time: str | None
     is_recurring: bool
     do_not_auto_reschedule: bool
+    # Whole minutes, or None if Nudge has no duration for it.
+    duration_minutes: int | None = None
+    # The day it must be done by, apart from the due date.
+    deadline: date | None = None
 
     @property
     def priority_label(self) -> str:
@@ -85,6 +89,10 @@ class NudgeItem:
         )
         if self.list in _LIST_LABEL:
             text += f" | list: {_LIST_LABEL[self.list]}"
+        if self.duration_minutes is not None:
+            text += f" | duration: {_duration(self.duration_minutes)}"
+        if self.deadline is not None:
+            text += f" | deadline: {self.deadline.isoformat()}"
         if self.do_not_auto_reschedule:
             text += " | no auto-reschedule"
         return text
@@ -176,8 +184,20 @@ class NudgeClient:
         )
 
 
+def _duration(minutes: int) -> str:
+    """As Nudge's MCP tools write it: 45m, 2h, 1h 30m."""
+    hours, rest = divmod(minutes, 60)
+    if hours == 0:
+        return f"{rest}m"
+    if rest == 0:
+        return f"{hours}h"
+    return f"{hours}h {rest}m"
+
+
 def _item(raw: dict[str, Any], names: dict[str, str]) -> NudgeItem:
     due = cast(dict[str, Any] | None, raw.get("due"))
+    duration = raw.get("duration")
+    deadline = raw.get("deadline")
     context_ids = cast(list[Any], raw.get("contextIds") or [])
     return NudgeItem(
         id=str(raw["id"]),
@@ -196,6 +216,12 @@ def _item(raw: dict[str, Any], names: dict[str, str]) -> NudgeItem:
         is_recurring=raw.get("repeat") is not None,
         do_not_auto_reschedule=bool(
             raw.get("doNotAutoReschedule", False)
+        ),
+        duration_minutes=(
+            int(duration) if duration is not None else None
+        ),
+        deadline=(
+            date.fromisoformat(str(deadline)) if deadline else None
         ),
     )
 
