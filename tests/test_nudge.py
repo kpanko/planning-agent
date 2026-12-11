@@ -637,3 +637,21 @@ class TestRegisterTaskTools:
         )
         assert "complete_task" in names
         assert not [t for t in agent.toolsets if t.id == "nudge"]
+
+
+def test_toolset_builds_from_a_url() -> None:
+    # Production passes a URL, not an in-process server. With a
+    # fastmcp older than pydantic-ai's fastmcp-slim installed over
+    # it, building the HTTP transport raised TypeError ('verify').
+    from planning_agent.nudge_tools import build_nudge_toolset, mcp_url
+
+    async def confirm(name: str, detail: str) -> bool:
+        return True
+
+    toolset = build_nudge_toolset(
+        confirm,
+        None,
+        client=mcp_url("https://nudge.example"),
+        token="tok",
+    )
+    assert toolset.client is not None

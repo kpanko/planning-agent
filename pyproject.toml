@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "AI planning agent with Todoist integration and persistent context"
 requires-python = ">=3.12"
 dependencies = [
-    "fastmcp>=2.0",
+    "fastmcp>=3.4.7,<4",
     "pydantic>=2.0",
     "pydantic-ai>=0.1",
     "python-dotenv>=1.0",
