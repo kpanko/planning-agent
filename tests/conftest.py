@@ -61,3 +61,19 @@ def create_task(
         duration=duration,
         is_collapsed=False,
     )
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _todoist_backend_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests on the Todoist path even when a developer's
+    .env sets NUDGE_API_TOKEN. Nudge tests patch it back on."""
+    import planning_agent.agent as agent_mod
+    import planning_agent.config as config_mod
+    import planning_agent.context as context_mod
+    import planning_agent.replan_today as replan_mod
+
+    for mod in (config_mod, context_mod, agent_mod, replan_mod):
+        monkeypatch.setattr(mod, "NUDGE_API_TOKEN", "")

@@ -30,16 +30,23 @@ from .agent import (
     register_calendar_tool,
     register_observation_tools,
     register_rules_tools,
-    register_todoist_tools,
+    register_task_tools,
 )
-from .config import LLM_MODEL, TODOIST_API_KEY, USER_TZ
+from .config import (
+    LLM_MODEL,
+    NUDGE_API_TOKEN,
+    TODOIST_API_KEY,
+    USER_TZ,
+)
 from .context import (
     PlanningContext,
     _compute_day_type,  # pyright: ignore[reportPrivateUsage]
     _fetch_inbox_project,  # pyright: ignore[reportPrivateUsage]
     _fetch_todoist_snapshot,  # pyright: ignore[reportPrivateUsage]
     fetch_calendar_snapshot,
+    fetch_nudge_snapshot,
 )
+from .nudge_client import INBOX_PROJECT_LINE
 from .visibility import VISIBILITY_INSTRUCTION
 
 logger = logging.getLogger("planning-agent")
@@ -82,13 +89,13 @@ doubt.
 
 ## P1 tasks are protected
 
-The `reschedule_tasks` tool refuses to move any task at Todoist
+The `reschedule_tasks` tool refuses to move any task at
 priority P1 — the refusal comes back as
 `✗ <id>: PriorityProtectedError` in the per-task results. Don't
 propose rescheduling a P1. If a P1 is overdue and you think it
 should move, ask the user to either downgrade the priority first
 or do the move manually. Leaving a P1 overdue is a deliberate
-signal — Todoist sorts overdue P1s to the top of Today.
+signal — overdue P1s sort to the top of Today.
 
 ## Rules and observations
 
@@ -107,11 +114,11 @@ You have read-only access to two stores of user context:
 
 ## Tools you have
 
-Scheduling and Todoist:
+Scheduling and tasks:
 - `reschedule_tasks(items)` — change due dates on one or
   more tasks (preserves recurrence + reminders). Always
   use this for date changes, never `update_task`.
-- `find_tasks(query)` — search Todoist tasks.
+- `find_tasks(query)` — search tasks (Todoist filter syntax).
 - `find_tasks_by_date(start_date, end_date)` — look up
   tasks by date range.
 - `complete_task(task_id)` — mark a task done.
@@ -150,7 +157,7 @@ def _render_today_context(deps: PlanningContext) -> str:
 ### Rules (load-bearing)
 {deps.rules_doc.strip() or "(no rules yet)"}
 
-### Todoist projects
+### Projects
 {deps.inbox_project}
 When the user asks about Inbox tasks, pass this ID as
 `project_id` to `find_tasks`.
@@ -173,7 +180,12 @@ def build_today_context() -> PlanningContext:
     n_overdue = 0
     n_upcoming = 0
 
-    if TODOIST_API_KEY:
+    if NUDGE_API_TOKEN:
+        todoist_snapshot, n_overdue, n_upcoming = (
+            fetch_nudge_snapshot(days_ahead=0)
+        )
+        inbox_project = INBOX_PROJECT_LINE
+    elif TODOIST_API_KEY:
         api = TodoistAPI(TODOIST_API_KEY)
         todoist_snapshot, n_overdue, n_upcoming = (
             _fetch_todoist_snapshot(api, days_ahead=0)
@@ -252,7 +264,7 @@ def create_today_agent(
             )
         return block
 
-    register_todoist_tools(today_agent, confirm_fn, debug_fn)
+    register_task_tools(today_agent, confirm_fn, debug_fn)
     register_rules_tools(
         today_agent, confirm_fn, debug_fn, read_only=True,
     )

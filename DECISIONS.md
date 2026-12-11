@@ -232,3 +232,33 @@ fallback to `primary`. If the curated calendar approach proves
 insufficient (e.g. user can never finish the cleanup), add a
 title-pattern skip list as a second layer in a follow-up — do
 not silently re-introduce the primary calendar.
+
+## Tasks move from Todoist to Nudge behind `NUDGE_API_TOKEN` (nudge#55)
+
+**Decision (2026-12-11):** planning-agent uses Nudge
+(kpanko/nudge) for tasks when `NUDGE_API_TOKEN` is set, and
+Todoist otherwise. The chat agents get Nudge's nine task tools
+from its MCP server (`/mcp`) through PydanticAI's `MCPToolset`,
+rebuilt per run; a `process_tool_call` hook asks before every
+tool that is not one of the four reads (so a tool Nudge adds
+later asks too) and sends the same debug events as the Todoist
+tools. A refusal from Nudge reaches the model as a failed tool
+result (`tool_error_behavior="failed"`), like the Todoist tools'
+`Error:` strings, without using up retries. The context
+snapshot and the nightly replan use a small REST client
+(`nudge_client.py`) instead, because they need fields (priority,
+`doNotAutoReschedule`, time of day) that the MCP tools return
+only as text. The inbox is Nudge's `inbox` id, with no lookup.
+
+**Rationale:** The switch lets the change merge and deploy
+before the owner's final Todoist import, and makes the cutover
+(and a rollback) a Fly secret rather than a deploy. Nudge's MCP
+tools already keep planning-agent's names, parameters and text
+format, so the prompts need no new tool guidance.
+
+**Limits:** Nudge has no durations or deadlines yet, so the
+nightly replan places every Nudge item at
+`NIGHTLY_DEFAULT_TASK_HOURS` with no deadline. Overdue means due
+before today; high priority (p1), `doNotAutoReschedule` items
+and items with a `no_reschedule` context are left alone. Remove
+the Todoist path once Todoist is cancelled (Nudge M6).
