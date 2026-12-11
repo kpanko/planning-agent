@@ -83,3 +83,40 @@ def test_all_counts_returns_count_per_task():
 
 def test_all_counts_empty_when_no_state():
     assert deferrals.all_counts() == {}
+
+
+
+def test_concurrent_records_keep_both(monkeypatch):
+    # Two nightly runs in worker threads, each with its own
+    # overdue set: neither save may drop the other's days.
+    import threading
+
+    real_load = deferrals._load  # pyright: ignore[reportPrivateUsage]
+    # Without the lock both threads meet here holding the same
+    # old state; with it the first waits out the timeout alone.
+    barrier = threading.Barrier(2)
+
+    def load_then_meet():
+        state = real_load()
+        try:
+            barrier.wait(timeout=0.5)
+        except threading.BrokenBarrierError:
+            pass
+        return state
+
+    deferrals.get_count("warm-up")  # create the data dir first
+    monkeypatch.setattr(deferrals, "_load", load_then_meet)
+    day = date(2026, 5, 12)
+    threads = [
+        threading.Thread(
+            target=deferrals.record_overdue_today,
+            args=({tid}, day),
+        )
+        for tid in ("task_a", "task_b")
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert deferrals.get_count("task_a") == 1
+    assert deferrals.get_count("task_b") == 1

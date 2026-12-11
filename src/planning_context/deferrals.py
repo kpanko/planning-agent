@@ -10,6 +10,7 @@ completions.
 """
 
 import logging
+import threading
 from datetime import date
 from pathlib import Path
 from typing import cast
@@ -22,6 +23,12 @@ from .storage import (
 )
 
 logger = logging.getLogger("planning-context")
+
+# Guards each load-change-save of the state file. The nightly
+# replan runs in a worker thread (the Nudge path), so two nightly
+# requests could otherwise both load the same old state and the
+# last save would drop the other's days.
+_lock = threading.Lock()
 
 
 def _path() -> Path:
@@ -47,21 +54,22 @@ def record_overdue_today(
     Idempotent: calling twice on the same day for the same
     task_id does not double-count.
     """
-    state = _load()
     iso = today.isoformat()
-    changed = False
-    for tid in task_ids:
-        days = state.get(tid, [])
-        if iso not in days:
-            days.append(iso)
-            state[tid] = days
-            changed = True
-    if changed:
-        _save(state)
-        commit_data(
-            _path().parent,
-            f"deferrals: record {len(task_ids)} overdue on {iso}",
-        )
+    with _lock:
+        state = _load()
+        changed = False
+        for tid in task_ids:
+            days = state.get(tid, [])
+            if iso not in days:
+                days.append(iso)
+                state[tid] = days
+                changed = True
+        if changed:
+            _save(state)
+            commit_data(
+                _path().parent,
+                f"deferrals: record {len(task_ids)} overdue on {iso}",
+            )
 
 
 def get_count(task_id: str) -> int:
@@ -82,10 +90,11 @@ def clear(task_id: str) -> None:
 
     Called when the task is completed or deleted.
     """
-    state = _load()
-    if task_id in state:
-        del state[task_id]
-        _save(state)
+    with _lock:
+        state = _load()
+        if task_id in state:
+            del state[task_id]
+            _save(state)
 
 
 def tasks_with_count_at_least(threshold: int) -> list[str]:
