@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import date, timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -419,6 +420,24 @@ class TestNightlyNudge:
 
         placed = place([_item("due", late, deadline=deadline)])
         assert today <= placed["due"] <= deadline
+
+    def test_missed_deadline_is_logged_and_placed_today(
+        self, caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from planning_agent.main_nightly import plan_nightly_nudge
+
+        today = date(2026, 3, 10)
+        item = _item(
+            "late", today - timedelta(days=2),
+            deadline=today - timedelta(days=1),
+        )
+        with caplog.at_level(logging.WARNING):
+            placed = plan_nightly_nudge(
+                [item], today=today,
+                capacity_hours=10.0, default_task_hours=1.0,
+            )
+        assert placed == [(item, today)]
+        assert "Deadline missed for late" in caplog.text
 
     def _config(self) -> MagicMock:
         cfg = MagicMock()

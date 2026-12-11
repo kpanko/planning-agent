@@ -110,6 +110,13 @@ def plan_nightly(
         _task_to_placeable(t, default_hours=default_task_hours)
         for t in overdue
     ]
+    for p in placeables:
+        if p.deadline is not None and p.deadline < today:
+            logging.warning(
+                "Deadline missed for %s (was %s); placing it today.",
+                p.id,
+                p.deadline.isoformat(),
+            )
     placements = place_in_horizon(
         placeables,
         capacity_hours_per_week=capacity_hours,
@@ -155,6 +162,13 @@ def plan_nightly_nudge(
     """
     if not overdue:
         return []
+    for i in overdue:
+        if i.deadline is not None and i.deadline < today:
+            logging.warning(
+                "Deadline missed for %s (was %s); placing it today.",
+                i.id,
+                i.deadline.isoformat(),
+            )
     placements = place_in_horizon(
         [
             PlaceableTask(
