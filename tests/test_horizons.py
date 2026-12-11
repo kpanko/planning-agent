@@ -110,3 +110,14 @@ def test_placement_is_never_before_today():
         assert d >= sunday, (
             f"{tid} placed at {d}, before today {sunday}"
         )
+
+
+def test_missed_deadline_lands_today_not_in_the_past():
+    today = date(2026, 3, 10)
+    missed = task("late", hours=1.0, deadline=today - timedelta(days=1))
+    placed = place_in_horizon(
+        [missed],
+        capacity_hours_per_week=10,
+        today=today,
+    )
+    assert placed["late"] == today
