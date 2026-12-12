@@ -11,7 +11,7 @@ call, as the in-process Todoist tools did.
 from __future__ import annotations
 
 import traceback as _traceback
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, MCPToolsetClient, ToolResult
@@ -32,6 +32,15 @@ READ_ONLY_TOOLS = frozenset({
 })
 
 CANCELLED = "Cancelled by user."
+
+NO_TASKS = (
+    "Error: reschedule_tasks got no tasks. Pass `tasks`, a list of"
+    " {task_id, date, time?}. If the list is long, send it in"
+    " batches of 10 or fewer."
+)
+
+# How many task titles a confirm prompt looks up, at most.
+_MAX_LOOKUPS = 25
 
 
 def mcp_url(base_url: str) -> str:
@@ -76,6 +85,90 @@ def describe_call(name: str, args: dict[str, Any]) -> str:
     return repr(args)
 
 
+def _title_from_line(line: str) -> str | None:
+    """The title in a task line ``[id] Title | due: ...``."""
+    if not line.startswith("[") or "] " not in line:
+        return None
+    rest = line.split("] ", 1)[1]
+    # The title may hold " | " itself; the line's fields begin at
+    # " | due: ", which every task line has.
+    return rest.split(" | due: ", 1)[0].strip() or None
+
+
+async def _titles(
+    call_tool: CallToolFunc,
+    ids: list[str],
+) -> dict[str, str]:
+    """Titles of the given tasks, read with ``get_task``; a task
+    that cannot be read is left out."""
+    titles: dict[str, str] = {}
+    for task_id in ids[:_MAX_LOOKUPS]:
+        try:
+            result = await call_tool("get_task", {"task_id": task_id})
+        except Exception:
+            continue
+        title = _title_from_line(str(result).strip())
+        if title:
+            titles[task_id] = title
+    return titles
+
+
+def _change(field: str, value: Any) -> str:
+    """One changed field of ``update_task``, with its new value
+    unless that is too long for the prompt."""
+    text = str(value)
+    if len(text) > 60 or "\n" in text:
+        return field
+    return f"{field} = {text}"
+
+
+async def describe_for_confirm(
+    call_tool: CallToolFunc,
+    name: str,
+    args: dict[str, Any],
+) -> str:
+    """What the confirm prompt shows: the change in words, with the
+    tasks' titles rather than their ids."""
+    if name == "reschedule_tasks":
+        raw = cast(list[object], args.get("tasks") or [])
+        typed = [
+            cast(dict[str, Any], e) for e in raw if isinstance(e, dict)
+        ]
+        titles = await _titles(
+            call_tool, [str(e.get("task_id", "")) for e in typed],
+        )
+        lines: list[str] = []
+        for e in typed:
+            task_id = str(e.get("task_id", ""))
+            when = str(e.get("date", ""))
+            if e.get("time"):
+                when += f" {e['time']}"
+            lines.append(f"{titles.get(task_id, task_id)} → {when}")
+        count = len(lines)
+        head = f"Move {count} task{'s' if count != 1 else ''}:"
+        return "\n".join([head, *lines])
+    if name in ("complete_task", "delete_task", "update_task"):
+        task_id = str(args.get("task_id", ""))
+        title = (await _titles(call_tool, [task_id])).get(task_id)
+        verb = {
+            "complete_task": "Complete",
+            "delete_task": "Delete",
+            "update_task": "Change",
+        }[name]
+        detail = f'{verb} "{title}"' if title else f"{verb} {task_id}"
+        if name == "update_task":
+            changes = [
+                _change(k, args[k]) for k in sorted(args)
+                if k != "task_id" and args[k] is not None
+            ]
+            if changes:
+                detail += ": " + ", ".join(changes)
+        return detail
+    if name == "add_task":
+        return "Add " + describe_call(name, args)
+    return describe_call(name, args)
+
+
 def make_process_tool_call(
     confirm: ConfirmFn,
     debug_fn: DebugFn | None,
@@ -93,9 +186,15 @@ def make_process_tool_call(
         args: dict[str, Any],
     ) -> ToolResult:
         del ctx
+        if name == "reschedule_tasks" and not args.get("tasks"):
+            # Sent with nothing to move (a reply cut off, say):
+            # nothing to ask about, and Nudge would refuse it.
+            return NO_TASKS
         detail = describe_call(name, args)
         if name not in READ_ONLY_TOOLS:
-            if not await confirm(name, detail):
+            if not await confirm(
+                name, await describe_for_confirm(call_tool, name, args),
+            ):
                 return CANCELLED
         if debug_fn:
             await debug_fn(

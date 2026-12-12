@@ -423,6 +423,8 @@
       confirmText.appendChild(document.createTextNode(" "));
       const code = document.createElement("code");
       code.textContent = String(next.detail);
+      // One task per line in a reschedule's detail.
+      code.style.whiteSpace = "pre-wrap";
       confirmText.appendChild(code);
     }
     confirmText.appendChild(document.createTextNode("?"));

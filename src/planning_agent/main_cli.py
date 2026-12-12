@@ -17,12 +17,21 @@ from pydantic_ai.messages import (
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
+from rich.markup import escape
 
 from .extraction import run_extraction
 from .sunday_review import build_sunday_context, create_sunday_agent
 
 console = Console()
 _stderr = Console(stderr=True)
+
+
+def _confirm_line(name: str, detail: str = "") -> str:
+    """Rich markup for a confirm prompt; task text is escaped."""
+    line = f"  [dim]tool:[/dim] [cyan]{escape(name)}[/cyan]"
+    if detail:
+        line += f" [dim]{escape(detail)}[/dim]"
+    return line
 
 
 def _setup_logging() -> None:
@@ -67,11 +76,7 @@ async def main() -> None:
         live = active_live["live"]
         if live:
             live.stop()
-        _stderr.print(
-            f"  [dim]tool:[/dim]"
-            f" [cyan]{name}[/cyan]"
-            + (f" [dim]{detail}[/dim]" if detail else "")
-        )
+        _stderr.print(_confirm_line(name, detail))
         try:
             answer = await asyncio.to_thread(
                 lambda: input("  Run? [y/N] ")

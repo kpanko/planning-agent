@@ -34,6 +34,7 @@ from .agent import (
 )
 from .config import (
     LLM_MODEL,
+    MAX_OUTPUT_TOKENS,
     NUDGE_API_TOKEN,
     TODOIST_API_KEY,
     USER_TZ,
@@ -115,7 +116,7 @@ You have read-only access to two stores of user context:
 ## Tools you have
 
 Scheduling and tasks:
-- `reschedule_tasks(items)` — change due dates on one or
+- `reschedule_tasks(tasks)` — change due dates on one or
   more tasks (preserves recurrence + reminders). Always
   use this for date changes, never `update_task`.
 - `find_tasks(query)` — search tasks (Todoist filter syntax).
@@ -249,6 +250,10 @@ def create_today_agent(
             # Opus 5.5 defaults to medium; keep the depth we had
             # on Opus 4.6, whose default was high.
             anthropic_effort="high",
+            # The default (4096) counts thinking too: a long
+            # reschedule list could be cut off, and its call sent
+            # with no tasks at all.
+            max_tokens=MAX_OUTPUT_TOKENS,
         ),
     )
 
