@@ -90,7 +90,9 @@ def _title_from_line(line: str) -> str | None:
     if not line.startswith("[") or "] " not in line:
         return None
     rest = line.split("] ", 1)[1]
-    return rest.split(" | ", 1)[0].strip() or None
+    # The title may hold " | " itself; the line's fields begin at
+    # " | due: ", which every task line has.
+    return rest.split(" | due: ", 1)[0].strip() or None
 
 
 async def _titles(
@@ -109,6 +111,15 @@ async def _titles(
         if title:
             titles[task_id] = title
     return titles
+
+
+def _change(field: str, value: Any) -> str:
+    """One changed field of ``update_task``, with its new value
+    unless that is too long for the prompt."""
+    text = str(value)
+    if len(text) > 60 or "\n" in text:
+        return field
+    return f"{field} = {text}"
 
 
 async def describe_for_confirm(
@@ -147,11 +158,11 @@ async def describe_for_confirm(
         detail = f'{verb} "{title}"' if title else f"{verb} {task_id}"
         if name == "update_task":
             changes = [
-                k for k in args
+                _change(k, args[k]) for k in sorted(args)
                 if k != "task_id" and args[k] is not None
             ]
             if changes:
-                detail += ": " + ", ".join(sorted(changes))
+                detail += ": " + ", ".join(changes)
         return detail
     if name == "add_task":
         return "Add " + describe_call(name, args)

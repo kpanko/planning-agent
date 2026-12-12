@@ -526,12 +526,17 @@ def _fake_nudge_mcp() -> tuple[FastMCP, list[tuple[str, Any]]]:
     @server.tool
     def get_task(task_id: str) -> str:  # pyright: ignore[reportUnusedFunction]
         calls.append(("get_task", task_id))
-        return f"[{task_id}] Buy stamps | due: no due date | p4"
+        return f"[{task_id}] Buy stamps | post office | due: no due date | p4"
 
     @server.tool
     def complete_task(task_id: str) -> str:  # pyright: ignore[reportUnusedFunction]
         calls.append(("complete_task", task_id))
         return f"Completed task {task_id}."
+
+    @server.tool
+    def update_task(task_id: str, project_id: str | None = None) -> str:  # pyright: ignore[reportUnusedFunction]
+        calls.append(("update_task", (task_id, project_id)))
+        return f"Updated task {task_id}."
 
     @server.tool
     def reschedule_tasks(tasks: list[dict[str, str]]) -> str:  # pyright: ignore[reportUnusedFunction]
@@ -608,7 +613,7 @@ class TestNudgeTools:
             "complete_task", {"task_id": ID_A}, True,
         )
         # The prompt names the task by its title, read first.
-        assert prompts == [("complete_task", 'Complete "Buy stamps"')]
+        assert prompts == [("complete_task", 'Complete "Buy stamps | post office"')]
         assert calls == [("get_task", ID_A), ("complete_task", ID_A)]
         assert output == f"Completed task {ID_A}."
         assert events == ["tool_call", "tool_result"]
@@ -618,7 +623,7 @@ class TestNudgeTools:
         output, calls, prompts, _ = await _run_with_toolset(
             "complete_task", {"task_id": ID_A}, False,
         )
-        assert prompts == [("complete_task", 'Complete "Buy stamps"')]
+        assert prompts == [("complete_task", 'Complete "Buy stamps | post office"')]
         assert calls == [("get_task", ID_A)]
         assert output == "Cancelled by user."
 
@@ -629,7 +634,7 @@ class TestNudgeTools:
         )
         assert prompts == []
         assert calls == [("get_task", ID_A)]
-        assert "Buy stamps" in output
+        assert "Buy stamps | post office" in output
 
     @pytest.mark.anyio
     async def test_refusal_reaches_the_model(self) -> None:
@@ -654,11 +659,23 @@ class TestNudgeTools:
         )
         assert prompts == [(
             "reschedule_tasks",
-            "Move 2 tasks:\nBuy stamps → 2026-12-14"
-            "\nBuy stamps → 2026-12-15 09:30",
+            "Move 2 tasks:\nBuy stamps | post office → 2026-12-14"
+            "\nBuy stamps | post office → 2026-12-15 09:30",
         )]
         assert calls[-1][0] == "reschedule_tasks"
         assert output == "Rescheduled 2 task(s)."
+
+    @pytest.mark.anyio
+    async def test_update_prompt_shows_the_new_values(self) -> None:
+        _, _, prompts, _ = await _run_with_toolset(
+            "update_task",
+            {"task_id": ID_A, "project_id": "proj-9"},
+            False,
+        )
+        assert prompts == [(
+            "update_task",
+            'Change "Buy stamps | post office": project_id = proj-9',
+        )]
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("args", [{}, {"tasks": []}])
