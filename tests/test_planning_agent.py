@@ -147,6 +147,8 @@ class TestFetchTodoistSnapshot:
         assert "Overdue (1):" in result
         assert "Overdue errand" in result
         assert "Next 14 days (1):" in result
+        # Only the overdue line says how long.
+        assert result.count("| overdue ") == 1
         assert "Upcoming errand" in result
         assert n_overdue == 1
         assert n_upcoming == 1

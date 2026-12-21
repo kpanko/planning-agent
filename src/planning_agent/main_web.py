@@ -12,18 +12,13 @@ from typing import Any
 
 import logfire
 from pydantic_ai import Agent
-from pydantic_ai.messages import (
-    PartDeltaEvent,
-    PartStartEvent,
-    TextPart,
-    TextPartDelta,
-    ToolCallPart,
-)
+from pydantic_ai.messages import PartStartEvent, ToolCallPart
 
 from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .agent import ConfirmFn, DebugFn
+from .chat_model import VisibleText
 from .config import DEBUG_MODE
 from . import config
 from .main_nightly import run_nightly
@@ -367,6 +362,7 @@ async def _run_session(
                     _run_ctx: Any,
                     events: AsyncIterable[Any],
                 ) -> None:
+                    visible = VisibleText()
                     async for event in events:
                         if (
                             isinstance(event, PartStartEvent)
@@ -377,35 +373,9 @@ async def _run_session(
                             await ws.send_json(
                                 {"type": "tool_start"}
                             )
-                        elif (
-                            isinstance(event, PartStartEvent)
-                            and isinstance(
-                                event.part, TextPart
-                            )
-                            and event.part.content
-                        ):
+                        elif text := visible.feed(event):
                             await ws.send_json(
-                                {
-                                    "type": "chunk",
-                                    "content": (
-                                        event.part.content
-                                    ),
-                                }
-                            )
-                        elif (
-                            isinstance(event, PartDeltaEvent)
-                            and isinstance(
-                                event.delta, TextPartDelta
-                            )
-                            and event.delta.content_delta
-                        ):
-                            await ws.send_json(
-                                {
-                                    "type": "chunk",
-                                    "content": (
-                                        event.delta.content_delta
-                                    ),
-                                }
+                                {"type": "chunk", "content": text}
                             )
 
                 result = await agent.run(

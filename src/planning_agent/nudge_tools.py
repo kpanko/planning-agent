@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, MCPToolsetClient, ToolResult
 
+from .reschedule_guard import refuse_reschedule
+
 if TYPE_CHECKING:
     from .context import PlanningContext
 
@@ -32,12 +34,6 @@ READ_ONLY_TOOLS = frozenset({
 })
 
 CANCELLED = "Cancelled by user."
-
-NO_TASKS = (
-    "Error: reschedule_tasks got no tasks. Pass `tasks`, a list of"
-    " {task_id, date, time?}. If the list is long, send it in"
-    " batches of 10 or fewer."
-)
 
 # How many task titles a confirm prompt looks up, at most.
 _MAX_LOOKUPS = 25
@@ -95,20 +91,32 @@ def _title_from_line(line: str) -> str | None:
     return rest.split(" | due: ", 1)[0].strip() or None
 
 
+def _is_protected(line: str) -> bool:
+    """Whether a task line carries "no auto-reschedule"."""
+    fields = line.split("\n", 1)[0].rsplit(" | due: ", 1)[-1]
+    return "no auto-reschedule" in fields.split(" | ")
+
+
 async def _titles(
     call_tool: CallToolFunc,
     ids: list[str],
+    *,
+    flag_protected: bool = False,
 ) -> dict[str, str]:
     """Titles of the given tasks, read with ``get_task``; a task
-    that cannot be read is left out."""
+    that cannot be read is left out. *flag_protected* notes the
+    tasks marked "no auto-reschedule"."""
     titles: dict[str, str] = {}
     for task_id in ids[:_MAX_LOOKUPS]:
         try:
             result = await call_tool("get_task", {"task_id": task_id})
         except Exception:
             continue
-        title = _title_from_line(str(result).strip())
+        line = str(result).strip()
+        title = _title_from_line(line)
         if title:
+            if flag_protected and _is_protected(line):
+                title += " (marked no auto-reschedule)"
             titles[task_id] = title
     return titles
 
@@ -135,7 +143,9 @@ async def describe_for_confirm(
             cast(dict[str, Any], e) for e in raw if isinstance(e, dict)
         ]
         titles = await _titles(
-            call_tool, [str(e.get("task_id", "")) for e in typed],
+            call_tool,
+            [str(e.get("task_id", "")) for e in typed],
+            flag_protected=True,
         )
         lines: list[str] = []
         for e in typed:
@@ -185,11 +195,12 @@ def make_process_tool_call(
         name: str,
         args: dict[str, Any],
     ) -> ToolResult:
-        del ctx
-        if name == "reschedule_tasks" and not args.get("tasks"):
-            # Sent with nothing to move (a reply cut off, say):
-            # nothing to ask about, and Nudge would refuse it.
-            return NO_TASKS
+        if name == "reschedule_tasks":
+            refusal = refuse_reschedule(
+                len(args.get("tasks") or []), ctx.messages,
+            )
+            if refusal:
+                return refusal
         detail = describe_call(name, args)
         if name not in READ_ONLY_TOOLS:
             if not await confirm(

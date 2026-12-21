@@ -18,7 +18,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.models.anthropic import AnthropicModelSettings
 from todoist_api_python.api import TodoistAPI
 
 from planning_context.rules import read_rules
@@ -32,9 +31,9 @@ from .agent import (
     register_rules_tools,
     register_task_tools,
 )
+from .chat_model import chat_model_settings
 from .config import (
     LLM_MODEL,
-    MAX_OUTPUT_TOKENS,
     NUDGE_API_TOKEN,
     TODOIST_API_KEY,
     USER_TZ,
@@ -48,6 +47,7 @@ from .context import (
     fetch_nudge_snapshot,
 )
 from .nudge_client import INBOX_PROJECT_LINE
+from .reschedule_guard import MAX_GROUP
 from .visibility import VISIBILITY_INSTRUCTION
 
 logger = logging.getLogger("planning-agent")
@@ -87,6 +87,20 @@ doubt.
   context already has today's tasks, today's calendar, and
   rules. Only call tools when the user's message implies
   you need more.
+
+## Explain before you ask
+
+Every change shows the user an approval prompt. Say in a line what
+you are about to change and why before you call a tool that
+changes something. `reschedule_tasks` refuses more than
+{MAX_GROUP} tasks in one call.
+
+Older overdue tasks are not today's problem: leave them for the
+Sunday review unless the user brings them up.
+
+Lines with `no auto-reschedule` (or a `no_reschedule` label) are
+tasks the user moves themselves. Never move one unless the user
+asks for that task by name.
 
 ## P1 tasks are protected
 
@@ -244,17 +258,7 @@ def create_today_agent(
         LLM_MODEL,
         system_prompt=TODAY_PROMPT,
         deps_type=PlanningContext,
-        model_settings=AnthropicModelSettings(
-            anthropic_cache_instructions=True,
-            anthropic_cache_messages=True,
-            # Opus 5.5 defaults to medium; keep the depth we had
-            # on Opus 4.6, whose default was high.
-            anthropic_effort="high",
-            # The default (4096) counts thinking too: a long
-            # reschedule list could be cut off, and its call sent
-            # with no tasks at all.
-            max_tokens=MAX_OUTPUT_TOKENS,
-        ),
+        model_settings=chat_model_settings(),
     )
 
     @today_agent.system_prompt

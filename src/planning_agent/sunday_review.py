@@ -13,9 +13,6 @@ from __future__ import annotations
 import logging
 
 from pydantic_ai import Agent
-from pydantic_ai.models.anthropic import (
-    AnthropicModelSettings,
-)
 
 from planning_context import (
     deferrals as _deferrals,
@@ -38,8 +35,10 @@ from .agent import (
     register_task_tools,
     register_values_tool,
 )
-from .config import LLM_MODEL, MAX_OUTPUT_TOKENS
+from .chat_model import chat_model_settings
+from .config import LLM_MODEL
 from .context import PlanningContext, build_context
+from .reschedule_guard import MAX_GROUP
 from .visibility import VISIBILITY_INSTRUCTION
 
 logger = logging.getLogger("planning-agent")
@@ -122,17 +121,7 @@ def create_sunday_agent(
         LLM_MODEL,
         system_prompt=SUNDAY_PROMPT,
         deps_type=PlanningContext,
-        model_settings=AnthropicModelSettings(
-            anthropic_cache_instructions=True,
-            anthropic_cache_messages=True,
-            # Opus 5.5 defaults to medium; keep the depth we had
-            # on Opus 4.6, whose default was high.
-            anthropic_effort="high",
-            # The default (4096) counts thinking too: a long
-            # reschedule list could be cut off, and its call sent
-            # with no tasks at all.
-            max_tokens=MAX_OUTPUT_TOKENS,
-        ),
+        model_settings=chat_model_settings(),
     )
 
     @sunday_agent.system_prompt
@@ -191,7 +180,9 @@ Produce concrete decisions, not options.
 
 1. Look at the current week's incomplete tasks, what's
    coming up, the calendar, and the fuzzy recurring list.
-2. Propose where each task lands in the next 6 weeks.
+   If more than {MAX_GROUP} tasks are overdue, start with the
+   overdue backlog (below).
+2. Propose where each remaining task lands in the next 6 weeks.
    Defaults:
    - Tasks with hard deadlines: on or before the deadline.
    - Tasks that fit in the first 2 weeks: place there.
@@ -203,6 +194,48 @@ Produce concrete decisions, not options.
    recurrence and reminders).
 4. At the end, summarize: what landed this week, what
    slid, what's coming up, and any concerns.
+
+## The overdue backlog
+
+A long overdue list is not a pile to spread over the calendar.
+Giving every old task a new date only rebuilds the pile. Work
+through it with the user in small groups:
+
+1. Open with two or three sentences: how many are overdue, how
+   many of those repeat, how old most of them are, and which
+   group you suggest first. Do not list every task.
+2. Take one group of {MAX_GROUP} tasks or fewer at a time, chosen
+   so they belong together (same area, same kind, or same age).
+   Say what you suggest for each and why, in one line per task.
+3. Then act on that group only, and wait for the user before the
+   next. The user may stop at any point; leftover tasks can stay
+   overdue until the next session.
+
+Each overdue line ends with how long it has been overdue. For a
+task more than about 60 days overdue, do not just pick a new
+date. Suggest one of:
+- **Restart**: it still matters, so give it one realistic date.
+- **Less often** (repeating tasks): the rhythm was too ambitious.
+  You cannot edit a repeat rule: name the new rhythm and ask the
+  user to change it in the task app.
+- **Drop**: `delete_task`, only once the user agrees. For a
+  repeating task, say that the whole series goes.
+
+The user decides. Do not scold about old tasks.
+
+## Explain before you ask
+
+Every change shows the user an approval prompt. Always write what
+you are about to change and why before you call a tool that
+changes something. `reschedule_tasks` refuses more than
+{MAX_GROUP} tasks in one call.
+
+## Tasks marked "no auto-reschedule"
+
+Lines with `no auto-reschedule` (or a `no_reschedule` label) are
+tasks the user moves themselves. Leave them out of your
+suggestions and never move one unless the user asks for that task
+by name.
 
 ## P1 tasks are protected
 
@@ -235,10 +268,11 @@ the X observation N times — promote to a rule?" Only call
 
 ## Deferral counter
 
-A nightly job records, per task, the distinct days the task
-has been overdue. Tasks with very high deferral counts
-(~180 days = ~6 months) are candidates for deletion. If you
-see such tasks, surface them to the user with a delete
+Tasks overdue or deferred for very long (~180 days = ~6
+months) are candidates for deletion. Two signs show it: the
+overdue days at the end of a task's line, and the long-deferred
+list, which a nightly job counts and which is empty when that
+job is off. Surface such tasks to the user with a delete
 proposal. Do not delete without confirmation.
 
 ## Tools you have

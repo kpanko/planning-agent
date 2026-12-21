@@ -8,17 +8,12 @@ from collections.abc import AsyncIterable
 from typing import Any, Optional
 
 import logfire
-from pydantic_ai.messages import (
-    PartDeltaEvent,
-    PartStartEvent,
-    TextPart,
-    TextPartDelta,
-)
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
 from rich.markup import escape
 
+from .chat_model import VisibleText
 from .extraction import run_extraction
 from .sunday_review import build_sunday_context, create_sunday_agent
 
@@ -128,35 +123,13 @@ async def main() -> None:
                     events: AsyncIterable[Any],
                 ) -> None:
                     nonlocal full_text
+                    # Called once per model reply in the run.
+                    if full_text:
+                        full_text += "\n\n"
+                    visible = VisibleText()
                     async for event in events:
-                        if (
-                            isinstance(
-                                event, PartStartEvent
-                            )
-                            and isinstance(
-                                event.part, TextPart
-                            )
-                            and event.part.content
-                        ):
-                            full_text += (
-                                event.part.content
-                            )
-                            live.update(
-                                Markdown(full_text)
-                            )
-                        elif (
-                            isinstance(
-                                event, PartDeltaEvent
-                            )
-                            and isinstance(
-                                event.delta,
-                                TextPartDelta,
-                            )
-                            and event.delta.content_delta
-                        ):
-                            full_text += (
-                                event.delta.content_delta
-                            )
+                        if text := visible.feed(event):
+                            full_text += text
                             live.update(
                                 Markdown(full_text)
                             )

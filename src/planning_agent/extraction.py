@@ -15,7 +15,7 @@ from planning_context.conversations import save_summary
 from planning_context.observations import write_observations
 from planning_context.rules import write_rules
 
-from .config import EXTRACTION_MODEL
+from .config import EXTRACTION_MODEL, MAX_OUTPUT_TOKENS
 
 logger = logging.getLogger("planning-agent")
 
@@ -83,12 +83,16 @@ Todoist tasks. Do not invent rules the user did not state.\
 
 def _make_extraction_agent() -> Agent[None, ExtractionResult]:
     # NativeOutput uses the API's JSON-schema output. The default
-    # tool output forces `tool_choice: any`, which Opus 5.5 rejects.
+    # tool output forces `tool_choice: any`, which Opus 5.5
+    # and later reject.
     return Agent(
         EXTRACTION_MODEL,
         output_type=NativeOutput(ExtractionResult),
         model_settings=AnthropicModelSettings(
             anthropic_effort="high",
+            # Thinking counts too; the default (4096) could cut off
+            # the documents and lose the session's notes.
+            max_tokens=MAX_OUTPUT_TOKENS,
         ),
     )
 
@@ -98,7 +102,8 @@ def _strip_thinking(message_history: list[Any]) -> list[Any]:
 
     Thinking blocks are bound to the request that produced them
     (same system prompt and tools). Extraction replays the chat
-    with a different tool set, so Opus 5.5 would reject them.
+    with a different tool set, so Opus 5.5 and later would reject
+    them.
     Extraction only needs the visible conversation.
     """
     stripped: list[Any] = []

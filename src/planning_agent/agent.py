@@ -61,6 +61,7 @@ from todoist_mcp.tools import RescheduleItem
 from .config import NUDGE_API_TOKEN, NUDGE_URL, TODOIST_API_KEY
 from .context import PlanningContext, fetch_calendar_snapshot
 from .nudge_tools import register_nudge_tools
+from .reschedule_guard import refuse_reschedule
 
 
 
@@ -168,6 +169,9 @@ def register_todoist_tools(
         tasks: list[RescheduleItem],
     ) -> str:
         """Reschedule one or more tasks to new dates."""
+        refusal = refuse_reschedule(len(tasks), ctx.messages)
+        if refusal:
+            return refusal
         dumped = [t.model_dump() for t in tasks]
         detail = repr(dumped)
         if not await confirm("reschedule_tasks", detail):

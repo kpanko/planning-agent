@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
@@ -73,6 +73,18 @@ def _compute_day_type() -> str:
     return "office"  # Tue, Wed, Thu
 
 
+def _overdue_suffix(due: Any, today: date) -> str:
+    """How long a task has been overdue, for the end of its line."""
+    try:
+        day = date.fromisoformat(str(due)[:10])
+    except ValueError:
+        return ""
+    days = (today - day).days
+    if days < 1:
+        return ""
+    return f" | overdue {days} day{'s' if days != 1 else ''}"
+
+
 def _fmt_task(task: Task) -> str:
     """Format a Todoist task for display."""
     due: str = (
@@ -120,12 +132,18 @@ def _fetch_todoist_snapshot(
             for task in page
         ]
         n_overdue = len(overdue)
+        today = datetime.now(ZoneInfo(USER_TZ)).date()
         if overdue:
             lines.append(f"Overdue ({len(overdue)}):")
             for t in overdue:
-                lines.append(f"  {_fmt_task(t)}")
+                due = str(
+                    t.due.date  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+                    if t.due else ""
+                )
+                lines.append(
+                    f"  {_fmt_task(t)}{_overdue_suffix(due, today)}"
+                )
 
-        today = datetime.now(ZoneInfo(USER_TZ)).date()
         end = today + timedelta(days=days_ahead)
         after = (
             (today - timedelta(days=1))
@@ -223,7 +241,8 @@ def _fetch_nudge_snapshot(
         key=_nudge_sort_key,
     )
     overdue = [
-        i.line() for i in dated
+        i.line() + _overdue_suffix(i.due_date, today)
+        for i in dated
         if i.due_date is not None and i.due_date < today
     ]
     upcoming = [

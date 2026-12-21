@@ -262,3 +262,42 @@ nightly replan places every Nudge item at
 before today; high priority (p1), `doNotAutoReschedule` items
 and items with a `no_reschedule` context are left alone. Remove
 the Todoist path once Todoist is cancelled (Nudge M6).
+
+## The overdue backlog is worked through in small groups
+
+**Decision (2026-12-21, owner's choice):** The Sunday review sums
+up a long overdue list, then takes up to 8 tasks at a time. For
+tasks more than about 60 days overdue it suggests a restart, a
+rarer rhythm or dropping the task instead of just a new date.
+Two rules are in code (`reschedule_guard.py`), for both backends:
+a `reschedule_tasks` call with more than 8 tasks is refused, and so
+is one made before the agent has said anything (once, so it cannot
+loop). Neither reaches the user as an approval prompt. Overdue
+lines in the snapshot say how many days overdue they are, so this
+does not need the deferral counter, which only the nightly job
+feeds and which is off. Tasks marked "no auto-reschedule" are left
+alone unless the user names them; that is a prompt rule, and the
+approval prompt flags them.
+
+**Rationale:** Most of the backlog was repeating tasks about six
+months old. Giving each a new date rebuilt the pile, and one
+approval for all of it could not be judged.
+
+## Chat runs on Opus 5.6 and shows text written before tool calls
+
+**Decision (2026-12-21):** The default model is `claude-opus-5-6`
+for chat and extraction. From Opus 5.5 on, longer text the model
+writes before a tool call comes back as a thinking block, empty
+unless the request asks for it, so an approval prompt could appear
+with no explanation. The chat agents now send thinking display
+`updates` (beta `thinking-display-updates-2026-08-18`), and web and
+CLI show those blocks. Reasoning stays hidden.
+
+**Limits:** Opus 5.6 needs 30-day data retention on the API
+account. It also rejects a conversation whose system prompt, tools
+or earlier messages change. Ours only appends
+(`test_requests_ask_for_updates_and_only_append`), but a Nudge
+deploy that changes its tools in the middle of a chat can break
+that chat; reload the page to start a new one. To go back, set the
+Fly secret `LLM_MODEL=anthropic:claude-opus-5-5` (and
+`EXTRACTION_MODEL`).
