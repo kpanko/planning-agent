@@ -246,6 +246,8 @@ class TestNudgeSnapshot:
         assert (n_overdue, n_upcoming) == (1, 1)
         assert "Overdue (1):" in snapshot
         assert f"[{ID_A}] Late" in snapshot
+        assert "| p4 | overdue 2 days\n" in snapshot
+        assert snapshot.count("| overdue ") == 1
         assert "Next 14 days (1):" in snapshot
         assert f"[{ID_B}] Soon" in snapshot
         assert "Far" not in snapshot
@@ -551,8 +553,13 @@ def _fake_nudge_mcp() -> tuple[FastMCP, list[tuple[str, Any]]]:
     return server, calls
 
 
-def _model_calling(tool: str, args: dict[str, Any]) -> FunctionModel:
-    """A model that calls *tool* once, then echoes its result."""
+def _model_calling(
+    tool: str,
+    args: dict[str, Any],
+    says: str = "Here is what I suggest.",
+) -> FunctionModel:
+    """A model that says *says* and calls *tool* once, then echoes
+    its result."""
 
     def respond(
         messages: list[ModelMessage], info: AgentInfo,
@@ -569,7 +576,10 @@ def _model_calling(tool: str, args: dict[str, Any]) -> FunctionModel:
                         parts=[TextPart(str(part.content))]
                     )
         return ModelResponse(
-            parts=[ToolCallPart(tool_name=tool, args=args)]
+            parts=[
+                *([TextPart(says)] if says else []),
+                ToolCallPart(tool_name=tool, args=args),
+            ]
         )
 
     return FunctionModel(respond)
@@ -579,6 +589,7 @@ async def _run_with_toolset(
     tool: str,
     args: dict[str, Any],
     confirm_answer: bool,
+    says: str = "Here is what I suggest.",
 ) -> tuple[str, list[tuple[str, Any]], list[tuple[str, str]], list[str]]:
     from planning_agent.nudge_tools import build_nudge_toolset
 
@@ -598,7 +609,7 @@ async def _run_with_toolset(
         confirm, debug, client=server, token=None,
     )
     agent: Agent[None, str] = Agent(
-        _model_calling(tool, args), toolsets=[toolset],
+        _model_calling(tool, args, says), toolsets=[toolset],
     )
     result = await agent.run("go")
     return result.output, calls, prompts, events
@@ -682,7 +693,7 @@ class TestNudgeTools:
     async def test_reschedule_with_no_tasks_is_refused_unasked(
         self, args: dict[str, Any],
     ) -> None:
-        from planning_agent.nudge_tools import NO_TASKS
+        from planning_agent.reschedule_guard import NO_TASKS
 
         output, calls, prompts, _ = await _run_with_toolset(
             "reschedule_tasks", args, True,
@@ -690,6 +701,79 @@ class TestNudgeTools:
         assert prompts == []
         assert calls == []
         assert output == NO_TASKS
+
+    @pytest.mark.anyio
+    async def test_a_whole_backlog_in_one_call_is_refused_unasked(
+        self,
+    ) -> None:
+        from planning_agent.reschedule_guard import too_many
+
+        tasks = [
+            {"task_id": f"invented-{n}", "date": "2026-12-28"}
+            for n in range(30)
+        ]
+        output, calls, prompts, _ = await _run_with_toolset(
+            "reschedule_tasks", {"tasks": tasks}, True,
+        )
+        assert (output, calls, prompts) == (too_many(30), [], [])
+
+        output, calls, prompts, _ = await _run_with_toolset(
+            "reschedule_tasks", {"tasks": tasks[:8]}, True,
+        )
+        assert output == "Rescheduled 8 task(s)."
+        # Every task by title, none by its id.
+        assert "invented-" not in prompts[0][1]
+
+    @pytest.mark.anyio
+    async def test_reschedule_before_any_words_is_refused_unasked(
+        self,
+    ) -> None:
+        from planning_agent.reschedule_guard import EXPLAIN_FIRST
+
+        output, calls, prompts, _ = await _run_with_toolset(
+            "reschedule_tasks",
+            {"tasks": [{"task_id": ID_A, "date": "2026-12-28"}]},
+            True,
+            says="",
+        )
+        assert (output, calls, prompts) == (EXPLAIN_FIRST, [], [])
+
+    @pytest.mark.anyio
+    async def test_reschedule_prompt_flags_no_auto_reschedule(
+        self,
+    ) -> None:
+        from planning_agent.nudge_tools import describe_for_confirm
+
+        async def call_tool(
+            name: str,
+            args: dict[str, Any],
+            *,
+            metadata: dict[str, Any] | None = None,
+        ) -> str:
+            del name, metadata
+            mark = (
+                " | no auto-reschedule"
+                if args["task_id"] == ID_A else ""
+            )
+            return (
+                f"[{args['task_id']}] Water plants"
+                f" | due: 2026-06-01 | p4{mark}\n"
+                "  Description: not no auto-reschedule"
+            )
+
+        detail = await describe_for_confirm(
+            call_tool,
+            "reschedule_tasks",
+            {"tasks": [
+                {"task_id": ID_A, "date": "2026-12-28"},
+                {"task_id": ID_B, "date": "2026-12-28"},
+            ]},
+        )
+        assert detail == (
+            "Move 2 tasks:\n"
+            "Water plants (marked no auto-reschedule) → 2026-12-28\n"
+            "Water plants → 2026-12-28"
+        )
 
     def test_describe_call_matches_todoist_details(self) -> None:
         from planning_agent.nudge_tools import describe_call

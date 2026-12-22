@@ -96,7 +96,7 @@ def test_extraction_module_exposes_run_extraction():
 async def test_extraction_request_has_no_forced_tool_choice(
     monkeypatch,
 ):
-    # Opus 5.5 rejects `tool_choice: any`. Build the real
+    # Opus 5.5+ rejects `tool_choice: any`. Build the real
     # Anthropic request through pydantic-ai and check that
     # extraction asks for JSON-schema output instead.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -108,7 +108,7 @@ async def test_extraction_request_has_no_forced_tool_choice(
             id="msg",
             type="message",
             role="assistant",
-            model="claude-opus-5-5",
+            model="claude-opus-5-6",
             content=[
                 BetaTextBlock(
                     type="text",
@@ -127,7 +127,7 @@ async def test_extraction_request_has_no_forced_tool_choice(
         client.beta.messages, "create", fake_create
     )
     model = AnthropicModel(
-        "claude-opus-5-5",
+        "claude-opus-5-6",
         provider=AnthropicProvider(anthropic_client=client),
     )
 
@@ -161,3 +161,13 @@ def test_strip_thinking_removes_thinking_parts():
     assert stripped[1].parts == [TextPart(content="hello")]
     # The chat's own history is left untouched.
     assert len(history[1].parts) == 2
+
+
+def test_strip_thinking_keeps_updates_the_user_read():
+    update = ThinkingPart(content="I suggest Friday.", signature="sig")
+    history = [ModelResponse(parts=[update])]
+
+    stripped = _strip_thinking(history)
+
+    assert stripped[0].parts == [TextPart(content="I suggest Friday.")]
+    assert history[0].parts == [update]
