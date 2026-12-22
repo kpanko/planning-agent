@@ -26,6 +26,7 @@ from .nudge_client import INBOX_PROJECT_LINE, NudgeClient, NudgeItem
 CALENDAR_NEEDS_RECONNECT = (
     "(Google Calendar needs reconnect)"
 )
+CALENDAR_NOT_CONNECTED = "(Google Calendar not connected)"
 
 # Placeholders rendered into PlanningContext fields in lazy mode
 # so the system prompt template (#74) and any incidental renderer
@@ -270,7 +271,7 @@ def fetch_calendar_snapshot(days: int = 14) -> str:
     API call fails.
     """
     if not GOOGLE_CALENDAR_CREDENTIALS.exists():
-        return "(Google Calendar not connected)"
+        return CALENDAR_NOT_CONNECTED
 
     if not GOOGLE_CALENDAR_ID:
         return "(GOOGLE_CALENDAR_ID not set)"

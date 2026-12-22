@@ -4,13 +4,24 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import (
+    AsyncMock,
+    MagicMock,
+    PropertyMock,
+    patch,
+)
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from itsdangerous import URLSafeTimedSerializer
 from pydantic_ai.messages import PartDeltaEvent, TextPartDelta
 from starlette.testclient import TestClient
 
+from planning_agent import auth
+from planning_agent.context import (
+    CALENDAR_NEEDS_RECONNECT,
+    CALENDAR_NOT_CONNECTED,
+)
 from planning_agent.main_web import app
 
 _TEST_SECRET = "test-secret-for-tests"
@@ -180,6 +191,104 @@ class TestLoginRoute:
         assert "text/html" in response.headers[
             "content-type"
         ]
+
+
+def _google(url: str) -> dict[str, list[str]]:
+    return parse_qs(urlsplit(url).query)
+
+
+class TestGoogleSignIn:
+    """Sign-in asks for the address; the calendar is asked apart."""
+
+    @pytest.fixture(autouse=True)
+    def _secret(self) -> Any:
+        with (
+            patch("planning_agent.auth.WEB_SECRET", _TEST_SECRET),
+            patch("planning_agent.auth.GOOGLE_CLIENT_ID", "id"),
+            patch(
+                "planning_agent.auth.BASE_URL",
+                "https://testserver",
+            ),
+            patch(
+                "planning_agent.auth.ALLOWED_GOOGLE_EMAIL",
+                _TEST_EMAIL,
+            ),
+        ):
+            yield
+
+    def _client(self, signed_in: bool = False) -> TestClient:
+        return TestClient(
+            app,
+            base_url="https://testserver",
+            follow_redirects=False,
+            cookies=_session_cookies() if signed_in else None,
+        )
+
+    def test_sign_in_asks_for_no_sensitive_scope(self):
+        with self._client() as c:
+            response = c.get("/login/google")
+        query = _google(response.headers["location"])
+        assert query["scope"] == [
+            "openid"
+            " https://www.googleapis.com/auth/userinfo.email"
+        ]
+        # Would bring the calendar scope back in.
+        assert "include_granted_scopes" not in query
+        assert "prompt" not in query
+
+    def test_calendar_connect_asks_for_the_calendar(self):
+        with self._client(signed_in=True) as c:
+            response = c.get("/calendar/connect")
+        query = _google(response.headers["location"])
+        assert "calendar.readonly" in query["scope"][0]
+        assert query["access_type"] == ["offline"]
+        assert query["prompt"] == ["consent"]
+
+    def test_calendar_connect_requires_sign_in(self):
+        with self._client() as c:
+            response = c.get("/calendar/connect")
+        assert response.headers["location"] == "/login"
+
+    @pytest.mark.parametrize(
+        ("start", "saves"),
+        [("/login/google", 0), ("/calendar/connect", 1)],
+    )
+    def test_only_the_calendar_answer_is_saved(
+        self, start: str, saves: int
+    ):
+        with (
+            self._client(signed_in=True) as c,
+            patch(
+                "planning_agent.auth._flow",
+                wraps=auth._flow,
+            ) as flow,
+            patch(
+                "google_auth_oauthlib.flow.Flow.fetch_token"
+            ),
+            patch(
+                "google_auth_oauthlib.flow.Flow.credentials",
+                new_callable=PropertyMock,
+            ),
+            patch(
+                "planning_agent.main_web.verify_email",
+                return_value=_TEST_EMAIL,
+            ),
+            patch(
+                "planning_agent.main_web.save_credentials"
+            ) as save,
+        ):
+            asked = c.get(start).headers["location"]
+            state = _google(asked)["state"][0]
+            response = c.get(
+                "/oauth/callback",
+                params={"code": "x", "state": state},
+            )
+        assert response.headers["location"] == "/"
+        assert save.call_count == saves
+        # The code is exchanged for the scopes that were asked for.
+        assert flow.call_args_list[0].args == (
+            flow.call_args_list[1].args
+        )
 
 
 class TestIndexRoute:
@@ -354,6 +463,41 @@ class TestWebSocketChat:
                             break
 
         assert "".join(chunks) == "Here's your plan."
+
+    @pytest.mark.parametrize(
+        "snapshot",
+        [CALENDAR_NEEDS_RECONNECT, CALENDAR_NOT_CONNECTED],
+    )
+    def test_banner_links_to_calendar_connect(
+        self, snapshot: str
+    ):
+        ctx = _make_mock_context()
+        ctx.calendar_snapshot = snapshot
+        with (
+            patch(
+                "planning_agent.auth.WEB_SECRET", _TEST_SECRET
+            ),
+            patch(
+                "planning_agent.main_web.build_sunday_context",
+                return_value=ctx,
+            ),
+            patch(
+                "planning_agent.main_web.create_sunday_agent",
+                return_value=_make_mock_agent(),
+            ),
+            patch(
+                "planning_agent.main_web.run_extraction",
+                new=AsyncMock(),
+            ),
+            TestClient(
+                app, cookies=_session_cookies()
+            ) as c,
+            c.websocket_connect("/ws") as ws,
+        ):
+            assert ws.receive_json() == {
+                "type": "calendar_reconnect",
+                "url": "/calendar/connect",
+            }
 
     def test_agent_run_called_with_user_message(self):
         mock_agent = _make_mock_agent()

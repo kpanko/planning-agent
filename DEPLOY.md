@@ -92,13 +92,17 @@ curl -s https://planning-agent.fly.dev/health
 - Clicking **Sign in with Google** starts an OAuth2 flow with PKCE.
 - Only the `ALLOWED_GOOGLE_EMAIL` account is admitted; all others
   get 403.
-- On first login the Google OAuth tokens (access + refresh) are
-  saved to the data volume. Google Calendar reads use these
+- Signing in asks Google only for the address. Calendar access is a
+  sensitive scope, so Google warns that the app is unverified when it
+  is asked for; `/calendar/connect` asks for it apart from sign-in.
+- Connecting the calendar saves the Google OAuth tokens (access +
+  refresh) to the data volume. Google Calendar reads use these
   automatically.
 - Access tokens are refreshed transparently and persisted back to
   disk after each successful calendar API call.
-- If the refresh token itself expires or is revoked, a reconnect
-  banner appears in the chat UI linking to `/login/google`.
+- If the calendar was never connected, or the refresh token expires
+  or is revoked, a banner in the chat UI links to
+  `/calendar/connect`.
 - Session cookies are signed with `WEB_SECRET` and expire after
   30 days.
 
