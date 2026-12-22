@@ -282,10 +282,14 @@ def fetch_calendar_snapshot(days: int = 14) -> str:
         from google.oauth2.credentials import Credentials  # pyright: ignore[reportUnknownVariableType]
         from googleapiclient.discovery import build as gcal_build  # pyright: ignore[reportUnknownVariableType]
 
-        creds: Any = Credentials.from_authorized_user_file(  # pyright: ignore[reportUnknownMemberType]
-            str(GOOGLE_CALENDAR_CREDENTIALS),
-            scopes=["https://www.googleapis.com/auth/calendar.readonly"],
-        )
+        try:
+            creds: Any = Credentials.from_authorized_user_file(  # pyright: ignore[reportUnknownMemberType]
+                str(GOOGLE_CALENDAR_CREDENTIALS),
+                scopes=["https://www.googleapis.com/auth/calendar.readonly"],
+            )
+        except ValueError:
+            # A damaged file: only connecting again replaces it.
+            return CALENDAR_NEEDS_RECONNECT
         service: Any = gcal_build(  # pyright: ignore[reportUnknownVariableType]
             "calendar", "v3", credentials=creds
         )

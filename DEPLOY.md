@@ -103,6 +103,8 @@ curl -s https://planning-agent.fly.dev/health
 - If the calendar was never connected, or the refresh token expires
   or is revoked, a banner in the chat UI links to
   `/calendar/connect`.
+- After changing `ALLOWED_GOOGLE_EMAIL`, open `/calendar/connect`
+  once: signing in does not replace the old account's calendar.
 - Session cookies are signed with `WEB_SECRET` and expire after
   30 days.
 

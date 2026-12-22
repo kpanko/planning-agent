@@ -215,6 +215,24 @@ class TestFetchCalendarSnapshot:
         result = fetch_calendar_snapshot()
         assert result == "(Google Calendar not connected)"
 
+    @pytest.mark.parametrize("content", ['{"token": "t', "{}"])
+    def test_unusable_credentials_ask_to_reconnect(
+        self, tmp_path, content
+    ):
+        path = tmp_path / "credentials.json"
+        path.write_text(content, encoding="utf-8")
+        with (
+            patch(
+                "planning_agent.context.GOOGLE_CALENDAR_CREDENTIALS",
+                path,
+            ),
+            patch(
+                "planning_agent.context.GOOGLE_CALENDAR_ID", "primary"
+            ),
+        ):
+            result = fetch_calendar_snapshot()
+        assert result == CALENDAR_NEEDS_RECONNECT
+
     @patch("planning_agent.context._save_credentials")
     @patch("googleapiclient.discovery.build")
     @patch(
