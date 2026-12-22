@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport"
-        content="width=device-width, initial-scale=1">
+        content="width=device-width, initial-scale=1,
+                 interactive-widget=resizes-content">
   <title>Sunday Weekly Review</title>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
@@ -25,6 +26,7 @@
       background: #111;
       border-bottom: 1px solid #333;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
       font-size: 0.9rem;
@@ -115,8 +117,13 @@
     }
     #confirm-banner.visible { display: flex; }
 
+    /* A reschedule lists up to 8 tasks: scroll the list so the
+       buttons and the chat above stay on a phone screen. */
     #confirm-text {
-      flex: 1;
+      flex: 1 1 16rem;
+      max-height: 35dvh;
+      overflow-y: auto;
+      overflow-wrap: anywhere;
       font-size: 0.85rem;
       color: #cbd5e1;
     }
@@ -144,6 +151,7 @@
 
     #msg-input {
       flex: 1;
+      min-width: 0;
       padding: 0.55rem 0.75rem;
       background: #222;
       border: 1px solid #444;
@@ -361,6 +369,18 @@
     if (enabled) input.focus();
   }
 
+  // The confirm banner and the phone keyboard shrink the chat
+  // without moving it, which hides the newest lines. Follow the
+  // end through a resize unless the user has scrolled up.
+  let atEnd = true;
+  messages.addEventListener("scroll", () => {
+    atEnd = messages.scrollHeight - messages.scrollTop
+      - messages.clientHeight < 40;
+  });
+  new ResizeObserver(() => {
+    if (atEnd) messages.scrollTop = messages.scrollHeight;
+  }).observe(messages);
+
   function addBubble(role, html) {
     const div = document.createElement("div");
     div.className = `bubble ${role}`;
@@ -431,6 +451,7 @@
     }
     confirmText.appendChild(document.createTextNode("?"));
     confirmBanner.classList.add("visible");
+    confirmText.scrollTop = 0;
     setInputEnabled(false);
   }
 
