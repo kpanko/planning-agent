@@ -271,7 +271,7 @@ tasks more than about 60 days overdue it suggests a restart, a
 rarer rhythm or dropping the task instead of just a new date.
 Two rules are in code (`reschedule_guard.py`), for both backends:
 a `reschedule_tasks` call with more than 8 tasks is refused, and so
-is one made before the agent has said anything (once, so it cannot
+is a group the agent has said nothing about (once, so it cannot
 loop). Neither reaches the user as an approval prompt. Overdue
 lines in the snapshot say how many days overdue they are, so this
 does not need the deferral counter, which only the nightly job

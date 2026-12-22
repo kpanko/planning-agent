@@ -1,6 +1,6 @@
 """Limits on ``reschedule_tasks`` in chat, whichever task backend
-serves it: small groups, and never before the agent has said
-anything."""
+serves it: small groups, and none before the agent has said
+something about it."""
 
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ NO_TASKS = (
 )
 
 EXPLAIN_FIRST = (
-    "Error: nothing was moved. The user has not seen a word from you"
-    " yet and cannot judge this move. Write what you propose and why,"
-    " then call reschedule_tasks again."
+    "Error: nothing was moved. The user has read nothing from you"
+    " about this move and cannot judge it. Write what you propose and"
+    " why, then call reschedule_tasks again."
 )
 
 
@@ -40,8 +40,31 @@ def too_many(count: int) -> str:
     )
 
 
+def _since_last_group(
+    messages: Sequence[ModelMessage],
+) -> Sequence[ModelMessage]:
+    """The messages after the last group that got past this guard:
+    words about that group say nothing about the next one."""
+    for i in range(len(messages) - 1, -1, -1):
+        for part in messages[i].parts:
+            if (
+                isinstance(part, ToolReturnPart)
+                and part.tool_name == "reschedule_tasks"
+                and not _is_refusal(part.content)
+            ):
+                return messages[i + 1:]
+    return messages
+
+
+def _is_refusal(content: object) -> bool:
+    return isinstance(content, str) and (
+        content == NO_TASKS
+        or content.startswith("Error: nothing was moved.")
+    )
+
+
 def _agent_has_spoken(messages: Sequence[ModelMessage]) -> bool:
-    """Whether the user has read anything from the agent. Text before
+    """Whether the user has read anything in *messages*. Text before
     a tool call may arrive as a thinking part; the chat asks for
     those updates only, so one with text was shown."""
     return any(
@@ -74,6 +97,7 @@ def refuse_reschedule(
         return NO_TASKS
     if count > MAX_GROUP:
         return too_many(count)
-    if not _agent_has_spoken(messages) and not _already_told(messages):
+    recent = _since_last_group(messages)
+    if not _agent_has_spoken(recent) and not _already_told(recent):
         return EXPLAIN_FIRST
     return None

@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, NativeOutput
-from pydantic_ai.messages import ModelResponse, ThinkingPart
+from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart
 from pydantic_ai.models.anthropic import AnthropicModelSettings
 
 from planning_context.conversations import save_summary
@@ -98,7 +98,8 @@ def _make_extraction_agent() -> Agent[None, ExtractionResult]:
 
 
 def _strip_thinking(message_history: list[Any]) -> list[Any]:
-    """Drop thinking parts from the chat history.
+    """Drop thinking parts from the chat history, keeping as plain
+    text the updates that the user read.
 
     Thinking blocks are bound to the request that produced them
     (same system prompt and tools). Extraction replays the chat
@@ -110,8 +111,11 @@ def _strip_thinking(message_history: list[Any]) -> list[Any]:
     for msg in message_history:
         if isinstance(msg, ModelResponse):
             parts = [
-                p for p in msg.parts
+                TextPart(p.content)
+                if isinstance(p, ThinkingPart) else p
+                for p in msg.parts
                 if not isinstance(p, ThinkingPart)
+                or p.content.strip()
             ]
             if not parts:
                 continue

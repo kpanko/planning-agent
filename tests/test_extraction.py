@@ -161,3 +161,13 @@ def test_strip_thinking_removes_thinking_parts():
     assert stripped[1].parts == [TextPart(content="hello")]
     # The chat's own history is left untouched.
     assert len(history[1].parts) == 2
+
+
+def test_strip_thinking_keeps_updates_the_user_read():
+    update = ThinkingPart(content="I suggest Friday.", signature="sig")
+    history = [ModelResponse(parts=[update])]
+
+    stripped = _strip_thinking(history)
+
+    assert stripped[0].parts == [TextPart(content="I suggest Friday.")]
+    assert history[0].parts == [update]

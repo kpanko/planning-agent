@@ -27,6 +27,7 @@ from pydantic_ai.messages import (
     ThinkingPartDelta,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
@@ -36,6 +37,7 @@ from planning_agent.context import PlanningContext
 from planning_agent.reschedule_guard import (
     EXPLAIN_FIRST,
     refuse_reschedule,
+    too_many,
 )
 
 
@@ -200,4 +202,31 @@ def test_agent_is_sent_back_to_explain_only_once() -> None:
         )]),
         silent,
     ]
+    assert refuse_reschedule(1, messages) is None
+
+
+def test_each_group_needs_its_own_explanation() -> None:
+    def result(content: str) -> ModelRequest:
+        return ModelRequest(parts=[ToolReturnPart(
+            tool_name="reschedule_tasks",
+            content=content,
+            tool_call_id="t1",
+        )])
+
+    call = ToolCallPart("reschedule_tasks")
+    silent = ModelResponse(parts=[call])
+    spoken = ModelResponse(parts=[TextPart("These two next?"), call])
+    messages: list[ModelMessage] = [
+        silent, result(EXPLAIN_FIRST), spoken, result("Moved."), silent,
+    ]
+    assert refuse_reschedule(1, messages) == EXPLAIN_FIRST
+    # A proposal the user answered in words counts for the next call.
+    messages[-1:] = [
+        ModelResponse(parts=[TextPart("Shall I move these?")]),
+        ModelRequest(parts=[UserPromptPart("yes")]),
+        silent,
+    ]
+    assert refuse_reschedule(1, messages) is None
+    # So does one whose first call was refused for its size.
+    messages += [result(too_many(9)), silent]
     assert refuse_reschedule(1, messages) is None
