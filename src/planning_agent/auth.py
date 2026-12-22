@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import secrets
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request, Response
@@ -23,11 +24,21 @@ from .config import (
 if TYPE_CHECKING:
     from google.oauth2.credentials import Credentials
 
-_SCOPES = [
+# Signing in asks only for the address. Google puts its "hasn't
+# verified this app" warning in front of any request for a sensitive
+# scope, so calendar access is asked for apart from it, once.
+_LOGIN_SCOPES = [
     "openid",
     "https://www.googleapis.com/auth/userinfo.email",
+]
+_CALENDAR_SCOPES = [
+    *_LOGIN_SCOPES,
     "https://www.googleapis.com/auth/calendar.readonly",
 ]
+
+# Starts the state of a calendar request. The state is checked against
+# the signed cookie, so the callback can trust it.
+_CALENDAR_STATE = "calendar."
 
 _SESSION_COOKIE = "pa_session"
 _STATE_COOKIE = "pa_oauth_state"
@@ -40,7 +51,9 @@ _STATE_MAX_AGE = 60 * 10  # 10 minutes
 # OAuth flow
 # ---------------------------------------------------------------------------
 
-def _flow(state: str | None = None) -> Any:
+def _flow(
+    scopes: list[str], state: str | None = None
+) -> Any:
     """Build a google_auth_oauthlib Flow."""
     from google_auth_oauthlib.flow import Flow
 
@@ -64,7 +77,7 @@ def _flow(state: str | None = None) -> Any:
         kwargs["state"] = state
     return Flow.from_client_config(  # type: ignore[no-any-return]
         client_config,
-        scopes=_SCOPES,
+        scopes=scopes,
         redirect_uri=f"{BASE_URL}/oauth/callback",
         **kwargs,
     )
@@ -87,16 +100,32 @@ def _pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def build_auth_url() -> tuple[str, str, str]:
-    """Return (auth_url, state, code_verifier)."""
+def is_calendar_state(state: str) -> bool:
+    """Whether a (checked) state belongs to a calendar request."""
+    return state.startswith(_CALENDAR_STATE)
+
+
+def build_auth_url(
+    calendar: bool = False,
+) -> tuple[str, str, str]:
+    """Return (auth_url, state, code_verifier).
+
+    ``calendar`` asks for calendar access as well, with a refresh
+    token; otherwise the request is a plain sign-in.
+    """
     verifier, challenge = _pkce_pair()
-    flow = _flow()
-    url, state = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent",
+    state = secrets.token_urlsafe(32)
+    extra: dict[str, str] = {}
+    if calendar:
+        state = _CALENDAR_STATE + state
+        # Google gives a refresh token only with both of these.
+        extra = {"access_type": "offline", "prompt": "consent"}
+    flow = _flow(_CALENDAR_SCOPES if calendar else _LOGIN_SCOPES)
+    url, _ = flow.authorization_url(
+        state=state,
         code_challenge=challenge,
         code_challenge_method="S256",
+        **extra,
     )
     return url, state, verifier
 
@@ -105,7 +134,12 @@ def exchange_code(
     code: str, state: str, code_verifier: str = "",
 ) -> "Credentials":
     """Exchange an auth code for credentials."""
-    flow = _flow(state=state)
+    flow = _flow(
+        _CALENDAR_SCOPES
+        if is_calendar_state(state)
+        else _LOGIN_SCOPES,
+        state=state,
+    )
     flow.fetch_token(
         code=code,
         code_verifier=code_verifier or None,

@@ -27,6 +27,7 @@ from .auth import (
     check_allowed_email,
     exchange_code,
     get_session,
+    is_calendar_state,
     require_session,
     save_credentials,
     set_session,
@@ -36,7 +37,11 @@ from .auth import (
     verify_state_cookie,
     get_verifier_cookie,
 )
-from .context import CALENDAR_NEEDS_RECONNECT, PlanningContext
+from .context import (
+    CALENDAR_NEEDS_RECONNECT,
+    CALENDAR_NOT_CONNECTED,
+    PlanningContext,
+)
 from .extraction import run_extraction
 from .replan_today import build_today_context, create_today_agent
 from .settings_api import router as settings_router
@@ -142,7 +147,19 @@ async def login_page() -> str:
 
 @app.get("/login/google")
 async def login_google() -> Response:
-    auth_url, state, verifier = build_auth_url()
+    return _to_google(calendar=False)
+
+
+@app.get("/calendar/connect")
+async def calendar_connect(
+    _: str = Depends(require_session),
+) -> Response:
+    """Ask Google for calendar access (requires login)."""
+    return _to_google(calendar=True)
+
+
+def _to_google(calendar: bool) -> Response:
+    auth_url, state, verifier = build_auth_url(calendar)
     response = RedirectResponse(
         url=auth_url, status_code=303
     )
@@ -169,7 +186,8 @@ async def oauth_callback(
         creds = exchange_code(code, state, verifier)
         email = verify_email(creds)
         check_allowed_email(email)
-        save_credentials(creds)
+        if is_calendar_state(state):
+            save_credentials(creds)
     except Exception:
         logger.exception("OAuth callback failed")
         return RedirectResponse(
@@ -266,10 +284,13 @@ async def _run_session(
         return
     history: list[Any] = []
 
-    if ctx.calendar_snapshot == CALENDAR_NEEDS_RECONNECT:
+    if ctx.calendar_snapshot in (
+        CALENDAR_NEEDS_RECONNECT,
+        CALENDAR_NOT_CONNECTED,
+    ):
         await ws.send_json({
             "type": "calendar_reconnect",
-            "url": "/login/google",
+            "url": "/calendar/connect",
         })
 
     # Mutable so the receive loop can toggle it.

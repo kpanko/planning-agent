@@ -26,6 +26,7 @@ from .nudge_client import INBOX_PROJECT_LINE, NudgeClient, NudgeItem
 CALENDAR_NEEDS_RECONNECT = (
     "(Google Calendar needs reconnect)"
 )
+CALENDAR_NOT_CONNECTED = "(Google Calendar not connected)"
 
 # Placeholders rendered into PlanningContext fields in lazy mode
 # so the system prompt template (#74) and any incidental renderer
@@ -270,7 +271,7 @@ def fetch_calendar_snapshot(days: int = 14) -> str:
     API call fails.
     """
     if not GOOGLE_CALENDAR_CREDENTIALS.exists():
-        return "(Google Calendar not connected)"
+        return CALENDAR_NOT_CONNECTED
 
     if not GOOGLE_CALENDAR_ID:
         return "(GOOGLE_CALENDAR_ID not set)"
@@ -281,10 +282,14 @@ def fetch_calendar_snapshot(days: int = 14) -> str:
         from google.oauth2.credentials import Credentials  # pyright: ignore[reportUnknownVariableType]
         from googleapiclient.discovery import build as gcal_build  # pyright: ignore[reportUnknownVariableType]
 
-        creds: Any = Credentials.from_authorized_user_file(  # pyright: ignore[reportUnknownMemberType]
-            str(GOOGLE_CALENDAR_CREDENTIALS),
-            scopes=["https://www.googleapis.com/auth/calendar.readonly"],
-        )
+        try:
+            creds: Any = Credentials.from_authorized_user_file(  # pyright: ignore[reportUnknownMemberType]
+                str(GOOGLE_CALENDAR_CREDENTIALS),
+                scopes=["https://www.googleapis.com/auth/calendar.readonly"],
+            )
+        except ValueError:
+            # A damaged file: only connecting again replaces it.
+            return CALENDAR_NEEDS_RECONNECT
         service: Any = gcal_build(  # pyright: ignore[reportUnknownVariableType]
             "calendar", "v3", credentials=creds
         )
