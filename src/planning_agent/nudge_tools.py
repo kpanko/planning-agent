@@ -21,6 +21,10 @@ from .reschedule_guard import refuse_reschedule
 if TYPE_CHECKING:
     from .context import PlanningContext
 
+# Nudge's machine sleeps when idle, and the first request waits for
+# it to start; the default of 5 seconds can be too short.
+CONNECT_TIMEOUT_SECONDS = 30
+
 ConfirmFn = Callable[[str, str], Awaitable[bool]]
 DebugFn = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -255,6 +259,7 @@ def build_nudge_toolset(
         client,
         tool_error_behavior="failed",
         process_tool_call=make_process_tool_call(confirm, debug_fn),
+        init_timeout=CONNECT_TIMEOUT_SECONDS,
         **kwargs,
     )
 
