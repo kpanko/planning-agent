@@ -2,23 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import traceback
-import uuid
 from pathlib import Path
-from collections.abc import AsyncIterable, Callable
 from typing import Any
 
 import logfire
-from pydantic_ai import Agent
-from pydantic_ai.messages import PartStartEvent, ToolCallPart
 
 from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .agent import ConfirmFn, DebugFn
-from .chat_model import VisibleText
+from .chat_session import BuildCtxFn, CreateAgentFn, open_session
 from .config import DEBUG_MODE
 from . import config
 from .main_nightly import run_nightly
@@ -40,18 +33,12 @@ from .auth import (
 from .context import (
     CALENDAR_NEEDS_RECONNECT,
     CALENDAR_NOT_CONNECTED,
-    PlanningContext,
 )
 from .extraction import run_extraction
 from .replan_today import build_today_context, create_today_agent
 from .settings_api import router as settings_router
 from .sunday_review import build_sunday_context, create_sunday_agent
 from .version import GIT_COMMIT
-
-_BuildCtxFn = Callable[[], PlanningContext]
-_CreateAgentFn = Callable[
-    [ConfirmFn, DebugFn], Agent[PlanningContext, str]
-]
 
 logger = logging.getLogger("planning-agent")
 
@@ -256,20 +243,26 @@ async def settings_page(
 
 async def _run_session(
     ws: WebSocket,
-    build_ctx: _BuildCtxFn,
-    create_agent_fn: _CreateAgentFn,
+    mode: str,
+    build_ctx: BuildCtxFn,
+    create_agent_fn: CreateAgentFn,
     run_extraction_on_close: bool,
 ) -> None:
-    """Drive a planning-mode WebSocket chat session.
+    """Connect a page to its planning mode's chat session.
 
-    Mode-agnostic: builds context via build_ctx, creates the
-    agent via create_agent_fn, runs the chat/confirm/debug
-    protocol, and (optionally) fires extraction on disconnect.
+    The session (see ``chat_session``) outlives the connection; this
+    only passes on what the page sends. ``?new=1`` starts a new one.
     Auth and ``ws.accept()`` must be handled by the route
     before calling this.
     """
     try:
-        ctx = build_ctx()
+        session = await open_session(
+            mode,
+            start_new=ws.query_params.get("new") == "1",
+            build_ctx=build_ctx,
+            create_agent=create_agent_fn,
+            finish=end_session if run_extraction_on_close else None,
+        )
     except Exception as exc:
         logger.exception(
             "context build failed; closing socket"
@@ -282,155 +275,38 @@ async def _run_session(
         finally:
             await ws.close(code=1011)
         return
-    history: list[Any] = []
-
-    if ctx.calendar_snapshot in (
-        CALENDAR_NEEDS_RECONNECT,
-        CALENDAR_NOT_CONNECTED,
-    ):
-        await ws.send_json({
-            "type": "calendar_reconnect",
-            "url": "/calendar/connect",
-        })
-
-    # Mutable so the receive loop can toggle it.
-    debug_state: dict[str, bool] = {"enabled": DEBUG_MODE}
-
-    await ws.send_json({
-        "type": "debug_state",
-        "enabled": debug_state["enabled"],
-    })
-
-    if debug_state["enabled"]:
-        logger.info("Debug mode enabled for session")
-
-    pending_confirms: dict[str, asyncio.Future[bool]] = {}
-    chat_queue: asyncio.Queue[str | None] = asyncio.Queue()
-
-    async def send_debug(
-        event: str, data: dict[str, Any],
-    ) -> None:
-        if not debug_state["enabled"]:
-            return
-        try:
-            await ws.send_json(
-                {"type": "debug", "event": event, **data}
-            )
-        except Exception:
-            pass
-
-    async def web_confirm(
-        name: str, detail: str = "",
-    ) -> bool:
-        """Send a confirm prompt and await the reply."""
-        cid = str(uuid.uuid4())
-        loop = asyncio.get_running_loop()
-        fut: asyncio.Future[bool] = loop.create_future()
-        pending_confirms[cid] = fut
-        await ws.send_json(
-            {
-                "type": "confirm",
-                "id": cid,
-                "tool": name,
-                "detail": detail,
-            }
-        )
-        return await fut
-
-    confirm: ConfirmFn = web_confirm
-    debug: DebugFn = send_debug
-    agent = create_agent_fn(confirm, debug)
-
-    async def receive_loop() -> None:
-        """Route incoming WS messages to the right sink."""
-        try:
-            while True:
-                data = await ws.receive_json()
-                msg_type = data.get("type")
-                if msg_type == "chat":
-                    await chat_queue.put(
-                        data.get("content", "")
-                    )
-                elif msg_type == "confirm_response":
-                    cid = data.get("id", "")
-                    fut = pending_confirms.pop(cid, None)
-                    if fut and not fut.done():
-                        fut.set_result(
-                            bool(data.get("approved"))
-                        )
-                elif msg_type == "set_debug":
-                    debug_state["enabled"] = bool(
-                        data.get("enabled")
-                    )
-        except WebSocketDisconnect:
-            # Resolve any awaiting confirms as denied so the
-            # agent.run loop doesn't hang on a dropped socket.
-            for fut in pending_confirms.values():
-                if not fut.done():
-                    fut.set_result(False)
-            pending_confirms.clear()
-            await chat_queue.put(None)  # signal done
-
-    recv_task = asyncio.create_task(receive_loop())
 
     try:
+        if session.ctx.calendar_snapshot in (
+            CALENDAR_NEEDS_RECONNECT,
+            CALENDAR_NOT_CONNECTED,
+        ):
+            await ws.send_json({
+                "type": "calendar_reconnect",
+                "url": "/calendar/connect",
+            })
+        session.debug_enabled = DEBUG_MODE
+        await session.attach(ws)
         while True:
-            user_msg = await chat_queue.get()
-            if user_msg is None:
-                break
-            try:
-                async def _stream_handler(
-                    _run_ctx: Any,
-                    events: AsyncIterable[Any],
-                ) -> None:
-                    visible = VisibleText()
-                    async for event in events:
-                        if (
-                            isinstance(event, PartStartEvent)
-                            and isinstance(
-                                event.part, ToolCallPart
-                            )
-                        ):
-                            await ws.send_json(
-                                {"type": "tool_start"}
-                            )
-                        elif text := visible.feed(event):
-                            await ws.send_json(
-                                {"type": "chunk", "content": text}
-                            )
-
-                result = await agent.run(
-                    user_msg,
-                    deps=ctx,
-                    message_history=history,
-                    event_stream_handler=_stream_handler,
+            data = await ws.receive_json()
+            msg_type = data.get("type")
+            if msg_type == "chat":
+                await session.say(data.get("content", ""))
+            elif msg_type == "confirm_response":
+                session.answer(
+                    data.get("id", ""),
+                    bool(data.get("approved")),
                 )
-                await ws.send_json({"type": "message_done"})
-                history = result.all_messages()
-            except WebSocketDisconnect:
-                break
-            except Exception as exc:
-                logger.exception("agent.run_stream failed")
-                await send_debug(
-                    "exception",
-                    {"traceback": traceback.format_exc()},
-                )
-                try:
-                    await ws.send_json(
-                        {
-                            "type": "error",
-                            "content": (
-                                f"{type(exc).__name__}:"
-                                f" {exc}"
-                            ),
-                        }
-                    )
-                except Exception:
-                    break
+            elif msg_type == "set_debug":
+                session.debug_enabled = bool(data.get("enabled"))
+            elif msg_type == "ping":
+                await ws.send_json({"type": "pong"})
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError: the page was already closed when we read
+        # from it or wrote to it.
+        logger.info("Page disconnected")
     finally:
-        recv_task.cancel()
-        if run_extraction_on_close:
-            await end_session(history)
+        session.detach(ws)
 
 
 @app.websocket("/ws")
@@ -443,9 +319,14 @@ async def websocket_endpoint(ws: WebSocket) -> None:
       {"type": "chat", "content": "..."}
       {"type": "confirm_response",
        "id": "...", "approved": true|false}
+      {"type": "ping"}
 
     Server → Client:
-      {"type": "message", "content": "..."}
+      {"type": "restore", "log": [{"role", "text"}],
+       "streaming": bool, "busy": bool, "confirms": [...]}
+      {"type": "debug_state", "enabled": bool}  (ready to chat)
+      {"type": "chunk", "content": "..."}
+      {"type": "message_done"}
       {"type": "confirm",
        "id": "...", "tool": "...", "detail": "..."}
       {"type": "error", "content": "..."}
@@ -458,6 +339,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     await ws.accept()
     await _run_session(
         ws,
+        "week",
         build_sunday_context,
         create_sunday_agent,
         run_extraction_on_close=True,
@@ -479,25 +361,32 @@ async def websocket_today_endpoint(ws: WebSocket) -> None:
     await ws.accept()
     await _run_session(
         ws,
+        "today",
         build_today_context,
         create_today_agent,
         run_extraction_on_close=False,
     )
 
 
-async def end_session(history: list[Any]) -> None:
+async def end_session(
+    history: list[Any],
+    session_id: str | None = None,
+) -> bool:
     """Run post-session cleanup: extract memories if the
-    session had any messages."""
-    if history:
-        logger.info(
-            "Session ended, triggering extraction"
-        )
-        await run_extraction(history)
-    else:
+    session had any messages. Returns False if that failed.
+
+    A session that went on after its notes were written gets them
+    written again: *session_id* lets the new ones replace the old.
+    """
+    if not history:
         logger.info(
             "Session ended with no messages,"
             " skipping extraction"
         )
+        return True
+    logger.info("Session ended, triggering extraction")
+    result = await run_extraction(history, session_id=session_id)
+    return result is not None
 
 
 def _setup_logging() -> None:

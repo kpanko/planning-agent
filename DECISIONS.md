@@ -298,6 +298,31 @@ account. It also rejects a conversation whose system prompt, tools
 or earlier messages change. Ours only appends
 (`test_requests_ask_for_updates_and_only_append`), but a Nudge
 deploy that changes its tools in the middle of a chat can break
-that chat; reload the page to start a new one. To go back, set the
+that chat; tap "New session" to start another. To go back, set the
 Fly secret `LLM_MODEL=anthropic:claude-opus-5-5` (and
 `EXTRACTION_MODEL`).
+
+## A chat outlives its connection
+
+**Decision (2026-12-25, owner's choice):** A phone drops the page's
+WebSocket when its screen turns off or another app comes forward,
+and that used to end the session. The conversation now lives in a
+`ChatSession` (`chat_session.py`), one per planning mode. A page that
+connects gets the whole chat back, a running turn goes on without a
+page, and an approval prompt waits instead of counting as "no". The
+page reconnects by itself and keeps the screen on for 30 minutes
+after the last touch. A session ends with "New session", or when a
+new day has begun and it has been idle for 3 hours. A second page
+takes the session over from the first.
+
+**On disk:** the Fly machine stops when nobody is connected, so each
+session is also written to `sessions/` in the data directory. It
+holds whole conversations, so a `.gitignore` there keeps it out of
+that directory's git history. If a turn was cut off by a restart, its
+open tool calls are answered with "may or may not have happened",
+and the model checks and asks again. Nothing is run twice by itself.
+
+**Notes:** extraction used to run on disconnect. It now runs once the
+page has been away for a minute, or on "New session". If the chat
+goes on later, it runs again, and the summary replaces the first
+one (`session_id` in the conversation file).
