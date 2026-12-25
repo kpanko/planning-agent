@@ -140,6 +140,30 @@
     #confirm-yes { background: #16a34a; color: #fff; }
     #confirm-no  { background: #64748b; color: #fff; }
 
+    /* Start button, shown until the first message */
+    #start {
+      margin: auto;
+      text-align: center;
+      color: #888;
+      font-size: 0.85rem;
+    }
+    #start-btn {
+      display: block;
+      margin: 0 auto 0.75rem;
+      padding: 1.1rem 2.2rem;
+      background: #16a34a;
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      font-size: 1.3rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #start-btn:disabled {
+      background: #334155;
+      cursor: not-allowed;
+    }
+
     /* Input row */
     #input-row {
       display: flex;
@@ -289,7 +313,12 @@
   <a href="/logout" id="logout-link">Log out</a>
 </header>
 
-<div id="messages"></div>
+<div id="messages">
+  <div id="start">
+    <button id="start-btn" disabled>Replan my day</button>
+    Or type below what changed today.
+  </div>
+</div>
 
 <div id="confirm-banner">
   <span id="confirm-text"></span>
@@ -322,6 +351,11 @@
   const confirmNo     = document.getElementById("confirm-no");
   const debugToggle      = document.getElementById("debug-toggle");
   const disconnectBtn    = document.getElementById("disconnect-btn");
+
+  const startBox    = document.getElementById("start");
+  const startBtn    = document.getElementById("start-btn");
+  const START_MESSAGE =
+    "Look at what is left today and suggest a plan that fits the time I have.";
 
   let ws = null;
   let pendingConfirmId = null;
@@ -364,6 +398,7 @@
   function setInputEnabled(enabled) {
     input.disabled   = !enabled;
     sendBtn.disabled = !enabled;
+    startBtn.disabled = !enabled;
     if (enabled) input.focus();
   }
 
@@ -564,17 +599,22 @@
   // ── send ─────────────────────────────────────────────
 
   function sendMessage() {
-    const text = input.value.trim();
+    if (sendText(input.value.trim())) input.value = "";
+  }
+
+  function sendText(text) {
     if (!text || !ws || ws.readyState !== WebSocket.OPEN) {
-      return;
+      return false;
     }
+    startBox.remove();
     addBubble("user", text);
     ws.send(JSON.stringify({ type: "chat", content: text }));
-    input.value = "";
     setInputEnabled(false);
+    return true;
   }
 
   sendBtn.addEventListener("click", sendMessage);
+  startBtn.addEventListener("click", () => sendText(START_MESSAGE));
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
