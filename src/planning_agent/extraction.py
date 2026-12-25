@@ -166,7 +166,13 @@ def _apply(
     so a failure in observations/rules writes does not leave a
     summary referencing state that was never recorded.
     """
-    write_observations(result.observations_doc)
+    _check(write_observations(result.observations_doc))
     if result.rules_doc_update is not None:
-        write_rules(result.rules_doc_update)
+        _check(write_rules(result.rules_doc_update))
     save_summary(result.conversation_summary, session_id)
+
+
+def _check(answer: str) -> None:
+    """The document writers report a failure in words."""
+    if answer.startswith("Error"):
+        raise OSError(answer)

@@ -326,3 +326,7 @@ and the model checks and asks again. Nothing is run twice by itself.
 page has been away for a minute, or on "New session". If the chat
 goes on later, it runs again, and the summary replaces the first
 one (`session_id` in the conversation file).
+
+**Limits:** The chat belongs to the mode, not to an account, as the
+app has one user. After changing the allowed account, or switching
+between Todoist and Nudge, tap "New session".

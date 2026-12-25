@@ -363,11 +363,13 @@
   let pendingConfirmId = null;
   let confirmQueue = [];
   let debugMode = false;
-  // The last message sent, until the server is seen to have it.
+  // The last message sent, {id, text}, until the server is seen
+  // to have it.
   let lastSent = null;
   // Set until the server has said how the chat stands.
   let syncing = true;
   let retryTimer = null;
+  let pongTimer = null;
   let retries = 0;
   let streamBubble = null;
   let streamRaw = "";
@@ -539,8 +541,7 @@
       streamBubble = messages.lastElementChild;
       streamRaw = data.log[data.log.length - 1].text;
     }
-    const said = data.log.filter((e) => e.role === "user");
-    if (said.length && said[said.length - 1].text === lastSent) {
+    if (lastSent && data.log.some((e) => e.id === lastSent.id)) {
       lastSent = null;
     }
     for (const c of data.confirms) {
@@ -560,6 +561,7 @@
 
   function connect(startNew) {
     clearTimeout(retryTimer);
+    clearTimeout(pongTimer);
     if (ws) {
       // It may be long dead without having noticed.
       ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null;
@@ -576,6 +578,7 @@
     );
 
     ws.onclose = (evt) => {
+      clearTimeout(pongTimer);
       syncing = true;
       setInputEnabled(false);
       if (evt.code === 4001) {
@@ -644,7 +647,7 @@
         setStatus("connected", "Connected");
         if (lastSent !== null) {
           // It was lost on the way: give it back to send again.
-          if (!input.value) input.value = lastSent;
+          if (!input.value) input.value = lastSent.text;
           lastSent = null;
         }
         setInputEnabled(!working);
@@ -700,8 +703,10 @@
     }
     startBox.remove();
     addBubble("user", text);
-    lastSent = text;
-    ws.send(JSON.stringify({ type: "chat", content: text }));
+    lastSent = { id: crypto.randomUUID(), text };
+    ws.send(JSON.stringify({
+      type: "chat", content: text, id: lastSent.id,
+    }));
     setInputEnabled(false);
     return true;
   }
@@ -745,8 +750,6 @@
 
   // A phone cuts the connection while its screen is off or
   // another app is in front, and the page may not know yet.
-  let pongTimer = null;
-
   function checkConnection() {
     if (document.visibilityState !== "visible") return;
     if (ws.readyState === WebSocket.OPEN) {
@@ -763,6 +766,7 @@
   // a phone left lying around.
   const SCREEN_ON_MS = 30 * 60 * 1000;
   let screenLock = null;
+  let screenLockPending = false;
   let screenTimer = null;
 
   async function keepScreenOn() {
@@ -770,13 +774,19 @@
     screenTimer = setTimeout(() => {
       if (screenLock) screenLock.release();
     }, SCREEN_ON_MS);
-    if (!navigator.wakeLock || (screenLock && !screenLock.released)) {
+    if (
+      !navigator.wakeLock || screenLockPending
+      || (screenLock && !screenLock.released)
+    ) {
       return;
     }
+    screenLockPending = true;
     try {
       screenLock = await navigator.wakeLock.request("screen");
     } catch (_) {
       // Not allowed now, such as in battery saver.
+    } finally {
+      screenLockPending = false;
     }
   }
 

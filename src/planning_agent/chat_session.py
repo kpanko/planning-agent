@@ -17,7 +17,8 @@ import json
 import logging
 import traceback
 import uuid
-from collections.abc import AsyncIterable, Awaitable, Callable
+from collections import deque
+from collections.abc import AsyncIterable, Awaitable, Callable, Coroutine
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -75,8 +76,9 @@ CreateAgentFn = Callable[
 FinishFn = Callable[[list[Any], str], Awaitable[bool]]
 
 _sessions: dict[str, ChatSession] = {}
-# Keeps the notes of replaced sessions from being garbage collected
-# while they are written.
+# Notes are written to files all sessions share, one at a time.
+_notes_lock = asyncio.Lock()
+# Keeps tasks nobody waits for from being garbage collected.
 _background: set[asyncio.Task[None]] = set()
 
 
@@ -117,12 +119,12 @@ class ChatSession:
         self._ws: WebSocket | None = None
         # Holds the log and what the page was sent in step.
         self._lock = asyncio.Lock()
-        self._finish_lock = asyncio.Lock()
         self._streaming = False
         self._confirms: dict[str, _Confirm] = {}
-        # A turn's prompt; None carries on with the messages as
-        # they are.
-        self._prompts: asyncio.Queue[str | None] = asyncio.Queue()
+        # The prompts of turns still to come; None carries on with
+        # the messages as they are.
+        self._prompts: deque[str | None] = deque()
+        self._prompted = asyncio.Event()
         self._in_turn = False
         self._turn_prompt: str | None = None
         self._turn_messages: list[ModelMessage] = []
@@ -134,7 +136,7 @@ class ChatSession:
 
     @property
     def busy(self) -> bool:
-        return self._in_turn or not self._prompts.empty()
+        return self._in_turn or bool(self._prompts)
 
     async def attach(self, ws: WebSocket) -> None:
         """Show the session on *ws*, in place of any other page."""
@@ -160,7 +162,7 @@ class ChatSession:
                 "enabled": self.debug_enabled,
             })
         if old is not None:
-            await _close(old)
+            _in_background(_close(old))
 
     def detach(self, ws: WebSocket) -> None:
         """*ws* is gone. A running turn goes on, and an approval
@@ -168,7 +170,6 @@ class ChatSession:
         if self._ws is not ws:
             return
         self._ws = None
-        self.last_active = _now()
         if not self._closed:
             self._grace = asyncio.create_task(self._wind_down())
 
@@ -193,7 +194,9 @@ class ChatSession:
 
     # -- What the user sends -----------------------------------
 
-    async def say(self, text: str) -> None:
+    async def say(self, text: str, message_id: str = "") -> None:
+        """Queue a message. The page knows it by *message_id* when
+        it asks whether the message arrived."""
         prompt = text
         if self.history and _now() - self.last_active > _LONG_PAUSE:
             prompt = (
@@ -204,7 +207,13 @@ class ChatSession:
         self.last_active = _now()
         async with self._lock:
             self._show("user", text)
-        self._prompts.put_nowait(prompt)
+            self.log[-1]["id"] = message_id
+        self._ask(prompt)
+        self.save()
+
+    def _ask(self, prompt: str | None) -> None:
+        self._prompts.append(prompt)
+        self._prompted.set()
 
     def answer(self, confirm_id: str, approved: bool) -> None:
         confirm = self._confirms.pop(confirm_id, None)
@@ -245,7 +254,10 @@ class ChatSession:
 
     async def _run(self) -> None:
         while True:
-            prompt = await self._prompts.get()
+            while not self._prompts:
+                self._prompted.clear()
+                await self._prompted.wait()
+            prompt = self._prompts.popleft()
             self._in_turn = True
             self._turn_prompt = prompt
             try:
@@ -285,8 +297,9 @@ class ChatSession:
             self._streaming = False
             self._in_turn = False
             self._turn_messages = []
+            # Saved first: what the page is told is done stays done.
+            self.save()
             await self._send(end)
-        self.save()
 
     async def _stream(
         self, _run_ctx: Any, events: AsyncIterable[Any],
@@ -327,7 +340,7 @@ class ChatSession:
     async def _write_notes(self) -> None:
         if self._finish is None:
             return
-        async with self._finish_lock:
+        async with _notes_lock:
             count = len(self.history)
             if count <= self.noted:
                 return
@@ -336,7 +349,7 @@ class ChatSession:
                 if not self._closed:
                     self.save()
 
-    async def discard(self) -> None:
+    def discard(self) -> None:
         """End the session for good, to make room for a new one."""
         self._closed = True
         for task in (self._runner, self._grace):
@@ -345,10 +358,8 @@ class ChatSession:
         _path(self.mode).unlink(missing_ok=True)
         ws, self._ws = self._ws, None
         if ws is not None:
-            await _close(ws)
-        task = asyncio.create_task(self._write_notes())
-        _background.add(task)
-        task.add_done_callback(_background.discard)
+            _in_background(_close(ws))
+        _in_background(self._write_notes())
 
     # -- On disk -----------------------------------------------
 
@@ -359,7 +370,7 @@ class ChatSession:
             return
         try:
             turn: dict[str, Any] | None = None
-            if self.busy:
+            if self._in_turn:
                 turn = {
                     "prompt": self._turn_prompt,
                     "messages": _dump(self._turn_messages),
@@ -372,6 +383,7 @@ class ChatSession:
                 "last_active": self.last_active.isoformat(),
                 "noted": self.noted,
                 "turn": turn,
+                "prompts": list(self._prompts),
             })
             path = _path(self.mode)
             new = path.with_suffix(".new")
@@ -389,16 +401,17 @@ class ChatSession:
         )
         self.noted = int(data["noted"])
         turn = cast(dict[str, Any] | None, data["turn"])
-        if turn is None:
-            return
-        messages = _load(turn["messages"])
-        if len(messages) <= len(self.history):
-            # Stopped before the model answered: ask again.
-            self._prompts.put_nowait(turn["prompt"])
-            return
-        self.history = _close_open_calls(messages)
-        if isinstance(self.history[-1], ModelRequest):
-            self._prompts.put_nowait(None)
+        if turn is not None:
+            messages = _load(turn["messages"])
+            if len(messages) <= len(self.history):
+                # Stopped before the model answered: ask again.
+                self._ask(turn["prompt"])
+            else:
+                self.history = _close_open_calls(messages)
+                if isinstance(self.history[-1], ModelRequest):
+                    self._ask(None)
+        for prompt in data["prompts"]:
+            self._ask(prompt)
 
 
 def _close_open_calls(
@@ -432,7 +445,16 @@ def _load(data: Any) -> list[ModelMessage]:
     return ModelMessagesTypeAdapter.validate_python(data)
 
 
+def _in_background(work: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.create_task(work)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
 async def _close(ws: WebSocket) -> None:
+    """Close a page's connection. A phone that is gone never answers
+    the goodbye, so the page that replaces it must not wait for
+    this."""
     try:
         await ws.close(code=TAKEN_OVER)
     except Exception:
@@ -443,9 +465,10 @@ def _path(mode: str) -> Path:
     """The session's file, in a folder the data directory's git
     history leaves out: it holds whole conversations."""
     folder = get_data_dir() / "sessions"
-    if not folder.exists():
-        folder.mkdir()
-        (folder / ".gitignore").write_text("*\n", encoding="utf-8")
+    folder.mkdir(exist_ok=True)
+    ignore = folder / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
     return folder / f"{mode}.json"
 
 
@@ -472,7 +495,7 @@ def _from_disk(
         return None
 
 
-async def open_session(
+def open_session(
     mode: str,
     *,
     start_new: bool,
@@ -481,7 +504,10 @@ async def open_session(
     finish: FinishFn | None,
 ) -> ChatSession:
     """The mode's session to go on with, or a new one if the user
-    asks for it, nothing was said yet or the old one's day is over."""
+    asks for it, nothing was said yet or the old one's day is over.
+
+    Must not wait for anything on the way: two pages can connect at
+    once."""
     session = _sessions.get(mode) or _from_disk(
         mode, create_agent, finish,
     )
@@ -490,7 +516,7 @@ async def open_session(
             _sessions[mode] = session
             return session
         _sessions.pop(mode, None)
-        await session.discard()
+        session.discard()
     session = ChatSession(mode, build_ctx(), create_agent, finish)
     _sessions[mode] = session
     return session

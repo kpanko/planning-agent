@@ -42,6 +42,7 @@ def _own_sessions(
 ) -> None:
     monkeypatch.setenv("PLANNING_AGENT_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(chat_session, "_sessions", {})
+    monkeypatch.setattr(chat_session, "_notes_lock", asyncio.Lock())
     monkeypatch.setattr(chat_session, "GRACE_SECONDS", 0.01)
 
 
@@ -137,7 +138,7 @@ class World:
         return self.finish_works
 
     async def open(self, start_new: bool = False) -> ChatSession:
-        return await open_session(
+        return open_session(
             "week",
             start_new=start_new,
             build_ctx=_context,
@@ -175,7 +176,7 @@ async def test_returning_page_gets_the_chat_back():
     world = World()
     session = await world.open()
     page = await _connect(session)
-    await session.say("Plan my week")
+    await session.say("Plan my week", "m1")
     await page.wait("message_done")
     _drop(session, page)
 
@@ -185,7 +186,7 @@ async def test_returning_page_gets_the_chat_back():
     assert page.got[0] == {
         "type": "restore",
         "log": [
-            {"role": "user", "text": "Plan my week"},
+            {"role": "user", "text": "Plan my week", "id": "m1"},
             {"role": "agent", "text": "Here is a plan."},
         ],
         "streaming": False,
@@ -286,6 +287,47 @@ async def test_a_restart_before_the_answer_asks_the_model_again():
     assert part.content == "Plan"
 
 
+async def test_a_message_sent_during_a_turn_survives_a_restart():
+    world = World()
+    session = await world.open()
+    page = await _connect(session)
+    await session.say("move it")
+    await page.wait("confirm")
+    await session.say("And then plan")
+    _restart_app()
+
+    again = await world.open()
+    page = await _connect(again)
+    async with asyncio.timeout(5):
+        while len(page.of("message_done")) < 2:
+            await asyncio.sleep(0.005)
+    part = world.requests[-1][-1].parts[-1]
+    assert isinstance(part, UserPromptPart)
+    assert part.content == "And then plan"
+
+
+async def test_a_new_page_does_not_wait_for_a_dead_one():
+    class DeadPage(Page):
+        async def close(self, code: int = 1000) -> None:
+            await asyncio.sleep(3600)
+
+    session = await World().open()
+    await session.attach(DeadPage())  # type: ignore[arg-type]
+    async with asyncio.timeout(1):
+        await _connect(session)
+
+
+async def test_an_idle_page_does_not_keep_yesterday_alive(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    session = await World().open()
+    page = await _connect(session)
+    now = chat_session._now() + timedelta(days=1)
+    monkeypatch.setattr(chat_session, "_now", lambda: now)
+    _drop(session, page)
+    assert session.expired()
+
+
 async def test_a_damaged_file_starts_a_new_chat(tmp_path: Path):
     path = chat_session._path("week")
     path.write_text("{", encoding="utf-8")
@@ -307,6 +349,7 @@ async def test_another_page_takes_over():
     session = await World().open()
     first = await _connect(session)
     second = await _connect(session)
+    await asyncio.sleep(0)
     assert first.closed == chat_session.TAKEN_OVER
     # The first page's disconnect does not detach the second.
     _drop(session, first)
@@ -325,8 +368,8 @@ async def test_starting_over():
     new = await world.open(start_new=True)
     assert new is not session
     assert new.log == []
-    assert page.closed == chat_session.TAKEN_OVER
     await asyncio.sleep(0.05)
+    assert page.closed == chat_session.TAKEN_OVER
     assert world.finished == [(2, session.id)]
 
 
@@ -370,6 +413,29 @@ async def test_notes_are_written_once_the_page_stays_away():
     assert world.finished[1:] == [(4, session.id)]
 
 
+async def test_notes_of_two_sessions_are_written_one_at_a_time():
+    world = World()
+    running = 0
+
+    async def slow(history: list[Any], sid: str) -> bool:
+        nonlocal running
+        running += 1
+        assert running == 1
+        await asyncio.sleep(0.03)
+        running -= 1
+        return await World.finish(world, history, sid)
+
+    world.finish = slow  # type: ignore[method-assign]
+    for _ in range(2):
+        session = await world.open(start_new=True)
+        page = await _connect(session)
+        await session.say("Plan")
+        await page.wait("message_done")
+    await world.open(start_new=True)
+    await asyncio.sleep(0.15)
+    assert len(world.finished) == 2
+
+
 async def test_failed_notes_are_tried_again():
     world = World()
     world.finish_works = False
@@ -400,11 +466,20 @@ async def test_the_model_hears_the_time_after_a_long_pause():
     assert session.log[-2]["text"] == "Go on"
 
 
-def test_a_sessions_summary_is_replaced_not_added():
+def test_a_sessions_summary_is_replaced_not_added(
+    tmp_path: Path,
+):
     conversations.save_summary("other")
     conversations.save_summary("first", "s1")
+    # Filed days ago, with newer days since.
+    folder = tmp_path / "conversations"
+    (path,) = folder.glob("*.json")
+    path = path.rename(folder / "2020-01-01.json")
+    for day in ("2020-01-02", "2020-01-03", "2020-01-04"):
+        (folder / f"{day}.json").write_text(
+            f'{{"date": "{day}", "entries": []}}'
+        )
     conversations.save_summary("second", "s1")
-    (day,) = conversations.list_summaries()
-    assert [e["summary"] for e in day["entries"]] == [
-        "other", "second",
-    ]
+    assert "second" in path.read_text()
+    assert "first" not in path.read_text()
+    assert len(list(folder.glob("*.json"))) == 4

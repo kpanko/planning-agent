@@ -37,11 +37,10 @@ def _conversations_dir() -> Path:
 
 def _replace_summary(summary: str, session_id: str) -> str | None:
     """Replace the session's summary, if it has one. Returns the
-    date it is filed under. Looks at the last two days' files, as
-    dates are in UTC and a session can cross midnight there."""
+    date it is filed under, which need not be today."""
     for path in sorted(
         _conversations_dir().glob("*.json"), reverse=True
-    )[:2]:
+    ):
         data = read_json(path)
         if not _is_valid_conversation(data):
             continue

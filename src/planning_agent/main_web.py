@@ -256,7 +256,7 @@ async def _run_session(
     before calling this.
     """
     try:
-        session = await open_session(
+        session = open_session(
             mode,
             start_new=ws.query_params.get("new") == "1",
             build_ctx=build_ctx,
@@ -291,7 +291,10 @@ async def _run_session(
             data = await ws.receive_json()
             msg_type = data.get("type")
             if msg_type == "chat":
-                await session.say(data.get("content", ""))
+                await session.say(
+                    data.get("content", ""),
+                    str(data.get("id", "")),
+                )
             elif msg_type == "confirm_response":
                 session.answer(
                     data.get("id", ""),
@@ -316,7 +319,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     Message protocol (JSON):
 
     Client → Server:
-      {"type": "chat", "content": "..."}
+      {"type": "chat", "content": "...", "id": "..."}
       {"type": "confirm_response",
        "id": "...", "approved": true|false}
       {"type": "ping"}
