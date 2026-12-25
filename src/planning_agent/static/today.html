@@ -489,7 +489,10 @@
       confirmText.appendChild(code);
     }
     confirmText.appendChild(document.createTextNode("?"));
+    const follow = atEnd;
     confirmBanner.classList.add("visible");
+    // The banner explains nothing: the lines above it do.
+    if (follow) messages.scrollTop = messages.scrollHeight;
     confirmText.scrollTop = 0;
     setInputEnabled(false);
   }
@@ -544,6 +547,8 @@
     const same = messages.querySelectorAll(".bubble")[reading];
     if (same) {
       messages.scrollTop += same.getBoundingClientRect().top - offset;
+    } else {
+      messages.scrollTop = messages.scrollHeight;
     }
   }
 
