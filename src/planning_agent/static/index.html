@@ -140,6 +140,30 @@
     #confirm-yes { background: #16a34a; color: #fff; }
     #confirm-no  { background: #64748b; color: #fff; }
 
+    /* Start button, shown until the first message */
+    #start {
+      margin: auto;
+      text-align: center;
+      color: #888;
+      font-size: 0.85rem;
+    }
+    #start-btn {
+      display: block;
+      margin: 0 auto 0.75rem;
+      padding: 1.1rem 2.2rem;
+      background: #16a34a;
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      font-size: 1.3rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #start-btn:disabled {
+      background: #334155;
+      cursor: not-allowed;
+    }
+
     /* Input row */
     #input-row {
       display: flex;
@@ -194,7 +218,7 @@
       color: #f59e0b;
     }
 
-    #disconnect-btn {
+    #new-btn {
       padding: 0.25rem 0.6rem;
       background: transparent;
       border: 1px solid #444;
@@ -204,7 +228,7 @@
       cursor: pointer;
       font-weight: 500;
     }
-    #disconnect-btn:hover { border-color: #666; color: #ccc; }
+    #new-btn:hover { border-color: #666; color: #ccc; }
 
     #logout-link {
       padding: 0.25rem 0.6rem;
@@ -286,12 +310,17 @@
   <a href="/today" class="mode-link">Replan today →</a>
   <a href="/settings" class="mode-link">⚙ Settings</a>
   <button id="debug-toggle">Debug</button>
-  <button id="disconnect-btn">Disconnect</button>
+  <button id="new-btn">New session</button>
   <span id="version-label"></span>
   <a href="/logout" id="logout-link">Log out</a>
 </header>
 
-<div id="messages"></div>
+<div id="messages">
+  <div id="start">
+    <button id="start-btn" disabled>Plan my week</button>
+    Or type below to start with something else.
+  </div>
+</div>
 
 <div id="confirm-banner">
   <span id="confirm-text"></span>
@@ -323,13 +352,25 @@
   const confirmYes    = document.getElementById("confirm-yes");
   const confirmNo     = document.getElementById("confirm-no");
   const debugToggle      = document.getElementById("debug-toggle");
-  const disconnectBtn    = document.getElementById("disconnect-btn");
+  const newBtn           = document.getElementById("new-btn");
+
+  const startBox    = document.getElementById("start");
+  const startBtn    = document.getElementById("start-btn");
+  const START_MESSAGE =
+    "Plan my week. Start with what matters most and tell me what you suggest.";
 
   let ws = null;
   let pendingConfirmId = null;
   let confirmQueue = [];
   let debugMode = false;
-  let manualDisconnect = false;
+  // The last message sent, {id, text}, until the server is seen
+  // to have it.
+  let lastSent = null;
+  // Set until the server has said how the chat stands.
+  let syncing = true;
+  let retryTimer = null;
+  let pongTimer = null;
+  let retries = 0;
   let streamBubble = null;
   let streamRaw = "";
 
@@ -364,8 +405,10 @@
   }
 
   function setInputEnabled(enabled) {
+    enabled = enabled && !syncing && !pendingConfirmId;
     input.disabled   = !enabled;
     sendBtn.disabled = !enabled;
+    startBtn.disabled = !enabled;
     if (enabled) input.focus();
   }
 
@@ -450,13 +493,17 @@
       confirmText.appendChild(code);
     }
     confirmText.appendChild(document.createTextNode("?"));
+    const follow = atEnd;
     confirmBanner.classList.add("visible");
+    // The banner explains nothing: the lines above it do.
+    if (follow) messages.scrollTop = messages.scrollHeight;
     confirmText.scrollTop = 0;
     setInputEnabled(false);
   }
 
   function sendConfirm(approved) {
-    if (!pendingConfirmId) return;
+    if (!pendingConfirmId || syncing) return;
+    if (ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
       type: "confirm_response",
       id: pendingConfirmId,
@@ -466,35 +513,105 @@
     showNextConfirm();
   }
 
+  // ── the chat on the server ───────────────────────────
+
+  function clearChat() {
+    messages.replaceChildren(startBox);
+    streamBubble = null;
+    streamRaw = "";
+    confirmQueue = [];
+    showNextConfirm();
+  }
+
+  // Show the chat as the server has it: a connection may have
+  // been away for much of it.
+  function restore(data) {
+    // Someone reading further up should not lose their place.
+    const top = messages.getBoundingClientRect().top;
+    const bubbles = [...messages.querySelectorAll(".bubble")];
+    const reading = atEnd ? -1 : bubbles.findIndex(
+      (b) => b.getBoundingClientRect().bottom > top
+    );
+    const offset = reading < 0
+      ? 0 : bubbles[reading].getBoundingClientRect().top;
+    clearChat();
+    startBox.remove();
+    for (const entry of data.log) addBubble(entry.role, entry.text);
+    if (data.streaming) {
+      streamBubble = messages.lastElementChild;
+      streamRaw = data.log[data.log.length - 1].text;
+    }
+    if (lastSent && data.log.some((e) => e.id === lastSent.id)) {
+      lastSent = null;
+    }
+    for (const c of data.confirms) {
+      showConfirm(c.id, c.tool, c.detail || "");
+    }
+    const same = messages.querySelectorAll(".bubble")[reading];
+    if (same) {
+      messages.scrollTop += same.getBoundingClientRect().top - offset;
+    } else {
+      messages.scrollTop = messages.scrollHeight;
+    }
+  }
+
   // ── WebSocket ─────────────────────────────────────────
 
-  function connect() {
+  const RETRY_MS = [500, 1000, 2000, 5000, 10000];
+
+  function connect(startNew) {
+    clearTimeout(retryTimer);
+    clearTimeout(pongTimer);
+    if (ws) {
+      // It may be long dead without having noticed.
+      ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null;
+      ws.close();
+    }
+    syncing = true;
+    let restored = false;
+    let working = false;
+    setInputEnabled(false);
+    setStatus("connecting", "Connecting…");
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws = new WebSocket(
+      `${proto}://${location.host}/ws${startNew ? "?new=1" : ""}`
+    );
 
-    ws.onopen = () => {
-      setStatus("connected", "Connected");
-      setInputEnabled(true);
-      input.focus();
-    };
-
-    ws.onclose = () => {
-      if (manualDisconnect) {
-        setStatus("error", "Disconnected");
-        disconnectBtn.textContent = "Reconnect";
-      } else {
-        setStatus("error", "Disconnected — reload to reconnect");
-      }
+    ws.onclose = (evt) => {
+      clearTimeout(pongTimer);
+      syncing = true;
       setInputEnabled(false);
-    };
-
-    ws.onerror = () => {
-      setStatus("error", "Connection error");
+      if (evt.code === 4001) {
+        setStatus("error", "Open on another page — reload to use here");
+        return;
+      }
+      if (evt.code === 1011) {
+        setStatus("error", "Could not start — reload to try again");
+        return;
+      }
+      if (retries >= 10) {
+        setStatus("error", "Can't connect — reload to try again");
+        return;
+      }
+      setStatus("connecting", "Reconnecting…");
+      // A hidden page tries again when it is next looked at.
+      if (document.visibilityState === "visible") {
+        const wait = RETRY_MS[Math.min(retries, RETRY_MS.length - 1)];
+        retries += 1;
+        retryTimer = setTimeout(connect, wait);
+      }
     };
 
     ws.onmessage = (evt) => {
       const data = JSON.parse(evt.data);
-      if (data.type === "chunk") {
+      if (data.type === "restore") {
+        restored = true;
+        working = data.busy;
+        restore(data);
+      } else if (data.type === "pong") {
+        clearTimeout(pongTimer);
+      } else if (data.type === "chunk") {
+        lastSent = null;
         if (!streamBubble) {
           streamBubble = document.createElement("div");
           streamBubble.className = "bubble agent";
@@ -523,6 +640,17 @@
         addBubble("error", `Error: ${data.content}`);
         setInputEnabled(true);
       } else if (data.type === "debug_state") {
+        // The last word on connecting: the page can be used now.
+        if (!restored) clearChat();
+        syncing = false;
+        retries = 0;
+        setStatus("connected", "Connected");
+        if (lastSent !== null) {
+          // It was lost on the way: give it back to send again.
+          if (!input.value) input.value = lastSent.text;
+          lastSent = null;
+        }
+        setInputEnabled(!working);
         debugMode = !!data.enabled;
         debugToggle.classList.toggle(
           "active", debugMode
@@ -566,17 +694,25 @@
   // ── send ─────────────────────────────────────────────
 
   function sendMessage() {
-    const text = input.value.trim();
-    if (!text || !ws || ws.readyState !== WebSocket.OPEN) {
-      return;
+    if (sendText(input.value.trim())) input.value = "";
+  }
+
+  function sendText(text) {
+    if (!text || syncing || ws.readyState !== WebSocket.OPEN) {
+      return false;
     }
+    startBox.remove();
     addBubble("user", text);
-    ws.send(JSON.stringify({ type: "chat", content: text }));
-    input.value = "";
+    lastSent = { id: crypto.randomUUID(), text };
+    ws.send(JSON.stringify({
+      type: "chat", content: text, id: lastSent.id,
+    }));
     setInputEnabled(false);
+    return true;
   }
 
   sendBtn.addEventListener("click", sendMessage);
+  startBtn.addEventListener("click", () => sendText(START_MESSAGE));
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -598,17 +734,69 @@
     }
   });
 
-  disconnectBtn.addEventListener("click", () => {
-    if (!ws || ws.readyState === WebSocket.CLOSED) {
-      manualDisconnect = false;
-      disconnectBtn.textContent = "Disconnect";
-      setStatus("connecting", "Connecting…");
-      connect();
-    } else {
-      manualDisconnect = true;
-      ws.close();
+  newBtn.addEventListener("click", () => {
+    if (
+      messages.querySelector(".bubble")
+      && !confirm("End this chat and start a new one?")
+    ) {
+      return;
     }
+    lastSent = null;
+    retries = 0;
+    connect(true);
   });
+
+  // ── coming back to the page ──────────────────────────
+
+  // A phone cuts the connection while its screen is off or
+  // another app is in front, and the page may not know yet.
+  function checkConnection() {
+    if (document.visibilityState !== "visible") return;
+    if (ws.readyState === WebSocket.OPEN) {
+      clearTimeout(pongTimer);
+      pongTimer = setTimeout(connect, 3000);
+      ws.send(JSON.stringify({ type: "ping" }));
+    } else if (statusDot.className !== "error") {
+      retries = 0;
+      connect();
+    }
+  }
+
+  // Keep the screen on while the plan is being read, but not for
+  // a phone left lying around.
+  const SCREEN_ON_MS = 30 * 60 * 1000;
+  let screenLock = null;
+  let screenLockPending = false;
+  let screenTimer = null;
+
+  async function keepScreenOn() {
+    clearTimeout(screenTimer);
+    screenTimer = setTimeout(() => {
+      if (screenLock) screenLock.release();
+    }, SCREEN_ON_MS);
+    if (
+      !navigator.wakeLock || screenLockPending
+      || (screenLock && !screenLock.released)
+    ) {
+      return;
+    }
+    screenLockPending = true;
+    try {
+      screenLock = await navigator.wakeLock.request("screen");
+    } catch (_) {
+      // Not allowed now, such as in battery saver.
+    } finally {
+      screenLockPending = false;
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    checkConnection();
+    if (document.visibilityState === "visible") keepScreenOn();
+  });
+  window.addEventListener("online", checkConnection);
+  document.addEventListener("pointerdown", keepScreenOn);
+  document.addEventListener("keydown", keepScreenOn);
 
   const vLabel = document.getElementById("version-label");
   if (vLabel && vLabel.dataset.v) {
@@ -616,6 +804,7 @@
   }
 
   connect();
+  keepScreenOn();
 </script>
 </body>
 </html>

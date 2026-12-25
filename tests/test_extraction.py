@@ -2,6 +2,7 @@
 
 import json
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from anthropic import AsyncAnthropic
@@ -171,3 +172,20 @@ def test_strip_thinking_keeps_updates_the_user_read():
 
     assert stripped[0].parts == [TextPart(content="I suggest Friday.")]
     assert history[0].parts == [update]
+
+
+def test_a_failed_document_write_is_not_reported_as_done():
+    """Else the session would count its notes as written."""
+    result = ExtractionResult(
+        observations_doc="x", conversation_summary="y",
+    )
+    with (
+        patch(
+            "planning_agent.extraction.write_observations",
+            return_value="Error: could not save observations",
+        ),
+        patch("planning_agent.extraction.save_summary") as save,
+        pytest.raises(OSError),
+    ):
+        _apply(result)
+    save.assert_not_called()

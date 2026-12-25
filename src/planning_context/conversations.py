@@ -21,6 +21,7 @@ class ConversationEntry(TypedDict):
 
     summary: str
     started_at: NotRequired[str]
+    session_id: NotRequired[str]
 
 
 class Conversation(TypedDict):
@@ -34,11 +35,36 @@ def _conversations_dir() -> Path:
     return get_data_dir() / "conversations"
 
 
-def save_summary(summary: str) -> str:
-    """Save a conversation summary for today. Appends if file already exists.
+def _replace_summary(summary: str, session_id: str) -> str | None:
+    """Replace the session's summary, if it has one. Returns the
+    date it is filed under, which need not be today."""
+    for path in sorted(
+        _conversations_dir().glob("*.json"), reverse=True
+    ):
+        data = read_json(path)
+        if not _is_valid_conversation(data):
+            continue
+        for entry in cast(Conversation, data)["entries"]:
+            if entry.get("session_id") == session_id:
+                entry["summary"] = summary
+                write_json(path, data)
+                return path.stem
+    return None
+
+
+def save_summary(summary: str, session_id: str | None = None) -> str:
+    """Save a conversation summary for today. Appends if file already
+    exists, or replaces the summary saved for the same *session_id*.
 
     Returns confirmation string.
     """
+    if session_id and (day := _replace_summary(summary, session_id)):
+        commit_data(
+            _conversations_dir().parent,
+            f"conversation: update summary for {day}",
+        )
+        return f"Conversation summary updated for {day}"
+
     now = datetime.now(timezone.utc)
     today_str = now.strftime("%Y-%m-%d")
     path = _conversations_dir() / f"{today_str}.json"
@@ -47,6 +73,8 @@ def save_summary(summary: str) -> str:
         "started_at": now.strftime("%Y-%m-%dT%H:%M:%S"),
         "summary": summary,
     }
+    if session_id:
+        entry["session_id"] = session_id
 
     data: Conversation
     if path.exists():

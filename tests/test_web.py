@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import (
     AsyncMock,
@@ -17,7 +18,7 @@ from itsdangerous import URLSafeTimedSerializer
 from pydantic_ai.messages import PartDeltaEvent, TextPartDelta
 from starlette.testclient import TestClient
 
-from planning_agent import auth
+from planning_agent import auth, chat_session
 from planning_agent.context import (
     CALENDAR_NEEDS_RECONNECT,
     CALENDAR_NOT_CONNECTED,
@@ -26,6 +27,16 @@ from planning_agent.main_web import app
 
 _TEST_SECRET = "test-secret-for-tests"
 _TEST_EMAIL = "test@example.com"
+
+
+@pytest.fixture(autouse=True)
+def _own_sessions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """No chat session is left from another test, or in the
+    developer's own data directory."""
+    monkeypatch.setenv("PLANNING_AGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(chat_session, "_sessions", {})
 
 
 def _session_cookies() -> dict[str, str]:
@@ -635,8 +646,10 @@ class TestEndSession:
             "planning_agent.main_web.run_extraction",
             mock_extract,
         ):
-            await end_session(history)
-        mock_extract.assert_called_once_with(history)
+            await end_session(history, "abc")
+        mock_extract.assert_called_once_with(
+            history, session_id="abc",
+        )
 
     @pytest.mark.anyio
     async def test_skips_extraction_with_empty_history(

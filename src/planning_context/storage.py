@@ -134,11 +134,14 @@ def read_json(path: Path) -> list[Any] | dict[str, Any]:
 def write_json(
     path: Path, data: Mapping[str, Any] | list[Any]
 ) -> None:
-    """Write data to a JSON file with pretty formatting."""
+    """Write data to a JSON file with pretty formatting. A write
+    that is cut off leaves the old file as it was."""
+    new = path.with_name(path.name + ".new")
     try:
-        path.write_text(
+        new.write_text(
             json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
         )
+        new.replace(path)
     except OSError:
         logger.error("Failed to write %s", path, exc_info=True)
         raise

@@ -126,9 +126,11 @@ def _strip_thinking(message_history: list[Any]) -> list[Any]:
 
 async def run_extraction(
     message_history: list[Any],
+    session_id: str | None = None,
 ) -> ExtractionResult | None:
     """Run extraction on a conversation and apply results.
 
+    The summary replaces an earlier one with the same *session_id*.
     Returns the ExtractionResult, or None if extraction fails.
     """
     n_msgs = len(message_history)
@@ -141,7 +143,7 @@ async def run_extraction(
             EXTRACTION_PROMPT,
             message_history=_strip_thinking(message_history),
         )
-        _apply(result.output)
+        _apply(result.output, session_id)
         logger.info(
             "Extraction complete: observations %d chars,"
             " rules_update=%s, summary saved",
@@ -154,14 +156,23 @@ async def run_extraction(
         return None
 
 
-def _apply(result: ExtractionResult) -> None:
+def _apply(
+    result: ExtractionResult,
+    session_id: str | None = None,
+) -> None:
     """Write extraction results to the planning context.
 
     Order matters: the conversation summary is persisted last,
     so a failure in observations/rules writes does not leave a
     summary referencing state that was never recorded.
     """
-    write_observations(result.observations_doc)
+    _check(write_observations(result.observations_doc))
     if result.rules_doc_update is not None:
-        write_rules(result.rules_doc_update)
-    save_summary(result.conversation_summary)
+        _check(write_rules(result.rules_doc_update))
+    save_summary(result.conversation_summary, session_id)
+
+
+def _check(answer: str) -> None:
+    """The document writers report a failure in words."""
+    if answer.startswith("Error"):
+        raise OSError(answer)
