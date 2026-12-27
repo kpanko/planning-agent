@@ -320,11 +320,11 @@ Append to `tests/test_fuzzy_recurring.py` (uses
 
 ```python
 def test_list_returns_all_tasks():
-    fuzzy_recurring.add_fuzzy_recurring("Gutters", 180)
+    fuzzy_recurring.add_fuzzy_recurring("Curtains", 180)
     fuzzy_recurring.add_fuzzy_recurring("Filter", 90)
     names = {t["name"] for t in
              fuzzy_recurring.list_fuzzy_recurring()}
-    assert names == {"Gutters", "Filter"}
+    assert names == {"Curtains", "Filter"}
 
 
 def test_list_empty_by_default():
@@ -332,7 +332,7 @@ def test_list_empty_by_default():
 
 
 def test_update_changes_fields():
-    t = fuzzy_recurring.add_fuzzy_recurring("Gutters", 180)
+    t = fuzzy_recurring.add_fuzzy_recurring("Curtains", 180)
     updated = fuzzy_recurring.update_fuzzy_recurring(
         t["id"], interval_days=200, notes="autumn"
     )
@@ -340,7 +340,7 @@ def test_update_changes_fields():
     assert updated["interval_days"] == 200
     assert updated["notes"] == "autumn"
     # name left untouched
-    assert updated["name"] == "Gutters"
+    assert updated["name"] == "Curtains"
 
 
 def test_update_missing_returns_none():
@@ -869,7 +869,7 @@ def test_doc_write_failure_returns_500(client, monkeypatch):
 def test_fuzzy_add_edit_delete(client):
     r = client.post(
         "/api/settings/fuzzy",
-        json={"name": "Gutters", "interval_days": 180},
+        json={"name": "Curtains", "interval_days": 180},
     )
     assert r.status_code == 200
     tid = r.json()["id"]

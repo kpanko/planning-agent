@@ -121,7 +121,7 @@ def test_doc_write_failure_returns_500(client, monkeypatch):
 def test_fuzzy_add_edit_delete(client):
     r = client.post(
         "/api/settings/fuzzy",
-        json={"name": "Gutters", "interval_days": 180},
+        json={"name": "Curtains", "interval_days": 180},
     )
     assert r.status_code == 200
     tid = r.json()["id"]

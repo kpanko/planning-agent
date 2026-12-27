@@ -91,7 +91,7 @@ FastAPI backend
 Flat files (~/.planning-agent/)
   values.md                — personal priorities, maintained by agent
   memories.json            — facts, observations, open threads
-  fuzzy_recurring.json     — "check spare tire ~every 6 months" (future)
+  fuzzy_recurring.json     — "test smoke alarms ~every 6 months" (future)
   scheduling_patterns.json — learned completion/duration/deferral patterns
   conversations/           — daily summaries
 ```

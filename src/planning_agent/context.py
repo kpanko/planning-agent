@@ -69,9 +69,7 @@ def _compute_day_type() -> str:
     weekday = datetime.now(ZoneInfo(USER_TZ)).weekday()
     if weekday in (5, 6):
         return "weekend"
-    if weekday in (0, 4):  # Mon, Fri
-        return "remote"
-    return "office"  # Tue, Wed, Thu
+    return "weekday"
 
 
 def _overdue_suffix(due: Any, today: date) -> str:

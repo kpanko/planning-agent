@@ -12,7 +12,7 @@ Captured tasks and enhancements that aren't needed for the initial working syste
 
 ### The Problem
 
-Todoist handles strict recurring tasks well ("take vitamins every morning"). What it doesn't handle is tasks with flexible intervals and seasonal constraints — things like "check spare tire roughly every 6 months" or "clean gutters twice a year but not in winter."
+Todoist handles strict recurring tasks well ("make the bed every morning"). What it doesn't handle is tasks with flexible intervals and seasonal constraints — things like "test smoke alarms roughly every 6 months" or "wash the curtains twice a year but not in winter."
 
 These tasks currently live in Todoist as recurring tasks, but their recurrence rules are approximate at best. The planning agent has no way to know *when something was last actually done* versus when it was last rescheduled.
 
@@ -35,7 +35,7 @@ remove_fuzzy_recurring(id)   → delete a fuzzy task
 [
   {
     "id": "fr_001",
-    "description": "Check spare tire pressure and condition",
+    "description": "Test the smoke alarms",
     "interval_days": 180,
     "flexibility_days": 30,
     "last_done": "2025-09-15",
@@ -45,7 +45,7 @@ remove_fuzzy_recurring(id)   → delete a fuzzy task
   },
   {
     "id": "fr_002",
-    "description": "Clean gutters",
+    "description": "Wash the curtains",
     "interval_days": 180,
     "flexibility_days": 45,
     "last_done": "2025-10-20",
@@ -98,4 +98,4 @@ When the standalone web app (FastAPI backend) is built, or when an agent framewo
 **Status:** Ready to do  
 **Captured:** March 7, 2026
 
-The `no_reschedule` label was added to work around a limitation in a previous system. It's no longer needed. Remove it from tasks in Todoist that currently carry it (Floss teeth, Take vitamin D, get google play points). These are daily habits that don't need special label treatment — they recur on their own schedule.
+The `no_reschedule` label was added to work around a limitation in a previous system. It's no longer needed. Remove it from the tasks in Todoist that currently carry it. They are daily habits that recur on their own schedule and don't need special label treatment.

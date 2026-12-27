@@ -55,29 +55,29 @@ class TestComputeDayType:
         assert _compute_day_type() == "weekend"
 
     @patch("planning_agent.context.datetime")
-    def test_remote_monday(self, mock_dt):
+    def test_weekday_monday(self, mock_dt):
         mock_dt.now.return_value = datetime(2026, 3, 9)
-        assert _compute_day_type() == "remote"
+        assert _compute_day_type() == "weekday"
 
     @patch("planning_agent.context.datetime")
-    def test_remote_friday(self, mock_dt):
+    def test_weekday_friday(self, mock_dt):
         mock_dt.now.return_value = datetime(2026, 3, 13)
-        assert _compute_day_type() == "remote"
+        assert _compute_day_type() == "weekday"
 
     @patch("planning_agent.context.datetime")
-    def test_office_tuesday(self, mock_dt):
+    def test_weekday_tuesday(self, mock_dt):
         mock_dt.now.return_value = datetime(2026, 3, 10)
-        assert _compute_day_type() == "office"
+        assert _compute_day_type() == "weekday"
 
     @patch("planning_agent.context.datetime")
-    def test_office_wednesday(self, mock_dt):
+    def test_weekday_wednesday(self, mock_dt):
         mock_dt.now.return_value = datetime(2026, 3, 11)
-        assert _compute_day_type() == "office"
+        assert _compute_day_type() == "weekday"
 
     @patch("planning_agent.context.datetime")
-    def test_office_thursday(self, mock_dt):
+    def test_weekday_thursday(self, mock_dt):
         mock_dt.now.return_value = datetime(2026, 3, 12)
-        assert _compute_day_type() == "office"
+        assert _compute_day_type() == "weekday"
 
 
 class TestFmtTask:
@@ -481,7 +481,7 @@ class TestBuildContext:
         assert "(Todoist not connected)" in ctx.inbox_project
         assert "(Google Calendar not connected)" in ctx.calendar_snapshot
         assert ctx.day_type in (
-            "remote", "office", "weekend",
+            "weekday", "weekend",
         )
 
     @patch("planning_agent.context.fetch_calendar_snapshot")

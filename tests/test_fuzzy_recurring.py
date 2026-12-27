@@ -17,15 +17,15 @@ def test_add_and_get_fuzzy_task(data_dir):
         get_fuzzy_recurring,
     )
 
-    t = add_fuzzy_recurring("Check spare tire", 180)
+    t = add_fuzzy_recurring("Test smoke alarms", 180)
     assert t["id"] == "fr_001"
-    assert t["name"] == "Check spare tire"
+    assert t["name"] == "Test smoke alarms"
     assert t["interval_days"] == 180
     assert t["last_done"] is None
 
     fetched = get_fuzzy_recurring("fr_001")
     assert fetched is not None
-    assert fetched["name"] == "Check spare tire"
+    assert fetched["name"] == "Test smoke alarms"
 
 
 def test_id_increments(data_dir):
@@ -184,11 +184,11 @@ def test_unknown_seasonal_constraint_suppresses(data_dir):
 def test_list_returns_all_tasks(data_dir):
     from planning_context import fuzzy_recurring
 
-    fuzzy_recurring.add_fuzzy_recurring("Gutters", 180)
+    fuzzy_recurring.add_fuzzy_recurring("Curtains", 180)
     fuzzy_recurring.add_fuzzy_recurring("Filter", 90)
     names = {t["name"] for t in
              fuzzy_recurring.list_fuzzy_recurring()}
-    assert names == {"Gutters", "Filter"}
+    assert names == {"Curtains", "Filter"}
 
 
 def test_list_empty_by_default(data_dir):
@@ -200,7 +200,7 @@ def test_list_empty_by_default(data_dir):
 def test_update_changes_fields(data_dir):
     from planning_context import fuzzy_recurring
 
-    t = fuzzy_recurring.add_fuzzy_recurring("Gutters", 180)
+    t = fuzzy_recurring.add_fuzzy_recurring("Curtains", 180)
     updated = fuzzy_recurring.update_fuzzy_recurring(
         t["id"], interval_days=200, notes="autumn"
     )
@@ -208,7 +208,7 @@ def test_update_changes_fields(data_dir):
     assert updated["interval_days"] == 200
     assert updated["notes"] == "autumn"
     # name left untouched
-    assert updated["name"] == "Gutters"
+    assert updated["name"] == "Curtains"
 
 
 def test_update_missing_returns_none(data_dir):

@@ -18,15 +18,8 @@ The first real Sunday review surfaced three issues:
    rule exists. This wastes a tool call and looks broken to the user.
 
 2. **Calendar context is noisy.** `fetch_calendar_snapshot()` reads from
-   `primary`, which on this user's account is full of:
-   - High-frequency recurring events that don't represent commitments
-     (e.g. a daily "wake up" entry — one line per day in the window).
-   - Auto-imported contact birthdays the user has no relationship with.
-   - Placeholder events with little to no intent to attend.
-
-   The user follows a GTD-style "only put things on the calendar that
-   have to happen at a certain time" principle, but the primary calendar
-   carries enough non-commitment events to drown out the real signal.
+   `primary`, which can carry enough events that are not commitments to
+   drown out the real signal.
 
 3. **Batch behavior question (resolved during brainstorming, no code
    change).** The user asked whether one P1 refusal in a batch of 30

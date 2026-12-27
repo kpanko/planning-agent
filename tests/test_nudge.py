@@ -165,22 +165,22 @@ class TestNudgeClient:
     def test_duration_and_deadline_are_read_and_shown(self) -> None:
         fake = FakeNudge([
             _raw_item(
-                ID_A, "File taxes", "2026-03-02",
+                ID_A, "Renew passport", "2026-03-02",
                 duration=90, deadline="2026-04-15",
             ),
-            _raw_item(ID_B, "Floss", None, duration=5, lst="someday"),
+            _raw_item(ID_B, "Read a chapter", None, duration=5, lst="someday"),
         ])
         with fake.client() as client:
             a, b = client.open_items()
         assert a.duration_minutes == 90
         assert a.deadline == date(2026, 4, 15)
         assert a.line() == (
-            f"[{ID_A}] File taxes | due: 2026-03-02 | p4"
+            f"[{ID_A}] Renew passport | due: 2026-03-02 | p4"
             " | duration: 1h 30m | deadline: 2026-04-15"
         )
         assert b.deadline is None
         assert b.line() == (
-            f"[{ID_B}] Floss | due: no due date | p4"
+            f"[{ID_B}] Read a chapter | due: no due date | p4"
             " | list: someday | duration: 5m"
         )
 
