@@ -388,7 +388,7 @@ class TestRenderTodayContext:
             todoist_snapshot="(tasks)",
             calendar_snapshot="(events)",
             current_datetime="now",
-            day_type="office",
+            day_type="weekday",
             inbox_project="(inbox)",
             n_overdue=0,
             n_upcoming=0,

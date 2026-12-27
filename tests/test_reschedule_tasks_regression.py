@@ -2,7 +2,7 @@
 
 The bug: `reschedule_tasks` called `update_task` with a bare
 datetime when a `time` was given, silently stripping recurrence
-patterns from recurring tasks (e.g. "Check finances", "File taxes").
+patterns from recurring tasks (e.g. "Water the plants", "Renew passport").
 
 The fix routes `time` into `compute_due_string` via
 `_reschedule_task` so the recurrence pattern is preserved on the
@@ -62,7 +62,7 @@ def test_recurring_with_time_preserves_recurrence(
     datetime ("2026-04-19 09:30") instead — fail loudly if that
     ever returns."""
     task = create_task(
-        "1", "Check finances",
+        "1", "Water the plants",
         due_date_str="2026-04-12",
         is_recurring=True,
         due_string="every week",
@@ -89,7 +89,7 @@ def test_recurring_without_time_preserves_recurrence(
     pattern. Covers the broader 'recurring → one-off' shape from
     #55, not just the time-specific trigger."""
     task = create_task(
-        "1", "File taxes",
+        "1", "Renew passport",
         due_date_str="2025-04-15",
         is_recurring=True,
         due_string="every year",

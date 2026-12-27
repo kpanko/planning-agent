@@ -970,9 +970,9 @@ class TestPriorityProtected(unittest.TestCase):
         self.api.update_task.assert_called_once()
 
     def test_error_message_names_task(self):
-        err = PriorityProtectedError('abc', 'Check finances')
+        err = PriorityProtectedError('abc', 'Water the plants')
         msg = str(err)
-        self.assertIn('Check finances', msg)
+        self.assertIn('Water the plants', msg)
         self.assertIn('abc', msg)
         self.assertIn('P1', msg)
 

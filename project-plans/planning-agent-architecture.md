@@ -10,11 +10,11 @@ You talk to it. It plans for you. You approve, adjust, or push back.
 
 ## The Problem
 
-You're good at capturing tasks (GTD intake works). You're less good at deciding when to do them. Traditional tools like Motion AI try to solve this but create a different problem: they make you do the planning work upfront (estimate durations, declare blockers, categorize everything) before they'll help you.
+Capturing tasks is easy. Deciding when to do them is harder. Traditional tools like Motion AI try to solve this but create a different problem: they make you do the planning work upfront (estimate durations, declare blockers, categorize everything) before they'll help you.
 
 What you want:
 - AI figures out when things should happen based on deadlines, your habits, your calendar, and common sense
-- Fuzzy recurring tasks ("check spare tire roughly every 6 months") are handled naturally
+- Fuzzy recurring tasks ("test smoke alarms roughly every 6 months") are handled naturally
 - Seasonal and weather awareness (don't schedule outdoor tasks in January)
 - The system respects that you're human — you sleep, you get tired, you have good days and bad days
 - You review and approve a plan rather than building one from scratch
@@ -22,20 +22,15 @@ What you want:
 
 ## Scope
 
-This system manages **personal tasks only**. Work tasks stay in their own tools (Microsoft calendar, OneNote, etc.). However, the system needs to understand your work schedule because it constrains when personal tasks can happen.
+This system manages **personal tasks only**. Work tasks stay in their own tools. However, the system needs to understand your work schedule because it constrains when personal tasks can happen.
 
-**Work schedule facts the system should know** (stored in memories, can change):
-- Hybrid schedule: Mondays and Fridays at home, Tuesday–Thursday in the office
-- ~40 hours/week blocked for work, but this mostly marks general availability, not continuous meetings
-- At the office: access to printer
-- At home: access to home-specific resources (tools, kitchen, yard, etc.)
-- Work blocks are soft constraints — small personal tasks (phone calls, quick errands at lunch) can fit in gaps, but deep personal work should be scheduled outside work hours
+**Work schedule facts the system should know** (stored privately in the planning context, can change):
+- Which days are worked, and from where
+- Which hours are blocked for work, and how firmly
+- What is available at each place
+- Work blocks are soft constraints: small personal tasks can fit in gaps, but deep personal work should be scheduled outside work hours
 
-**What this means for planning:**
-- "Print the tax forms" → schedule on a Monday or Friday (home, has printer) or Tue–Thu (office printer). The system should know which printer is relevant.
-- "Call to schedule furnace inspection" → could fit in a lunch break on any day
-- "Deep clean the kitchen" → weekend or evening, not during work hours
-- "Pick up dry cleaning" → lunch break or after work, depending on location relative to office/home
+**What this means for planning:** a task that needs a certain place or tool goes on a day when the user is there, a short call can fit in a break on any day, and long jobs go outside work hours.
 
 ---
 
@@ -46,7 +41,7 @@ This system manages **personal tasks only**. Work tasks stay in their own tools 
 The main event. The agent looks at:
 - All Todoist tasks (due this week, overdue, upcoming deadlines, fuzzy recurring)
 - Your Google Calendar (existing commitments, available windows)
-- Your preferences and patterns (morning focus, Saturday errands, etc.)
+- Your preferences and patterns
 - Seasonal/weather context
 - Memories from recent conversations
 
@@ -54,32 +49,28 @@ It proposes a week:
 
 > "Here's what I'm thinking for this week:
 >
-> Monday: You have meetings 9–12. I've blocked 1–2pm for the insurance
-> paperwork since the deadline is Friday. Evening is open — I left it free
-> since Mondays are usually low energy.
+> Monday: You have meetings all morning. I've blocked 1–2pm for task A
+> since its deadline is Friday. The evening is open.
 >
-> Tuesday: Open morning. I put the furnace inspection call at 10am —
-> you've been pushing this for weeks and it's a 5-minute call. Afternoon
-> you have the dentist at 3.
+> Tuesday: Open morning. I put call B at 10am, it should take five
+> minutes.
 >
-> Saturday morning: Errands batch — return the Amazon package, pick up
-> dry cleaning. Also, it's been about 5 months since you checked the
-> spare tire, so I added that.
+> Saturday morning: Errands C and D together. Task E is also about due
+> again, so I added that.
 >
-> I didn't schedule the garden cleanup because it's going to be in the
-> 30s all week. Pushing to late March when temps improve.
+> I didn't schedule outdoor task F because the forecast is bad all
+> week. Pushing it to next month.
 >
 > Anything you want to change?"
 
-You say "move the insurance thing to Wednesday, I'm not going to feel like it Monday" and it adjusts the task in Todoist. You see the updated schedule in Todoist's Upcoming view.
+You say "move task A to Wednesday" and it adjusts the task in Todoist. You see the updated schedule in Todoist's Upcoming view.
 
 ### 2. Daily Check-in (morning, optional)
 
 Quick review of today's plan:
 
-> "Today you have the team standup at 9, then the furnace call at 10
-> which should take 5 minutes. Afternoon is open. Tonight: nothing
-> scheduled, but you mentioned wanting to start that book."
+> "Today you have a meeting at 9, then call B at 10, which should
+> take 5 minutes. Afternoon is open. Tonight: nothing scheduled."
 
 You can adjust, add things, or skip the check-in entirely. The plan still exists in Todoist either way.
 
@@ -90,14 +81,14 @@ Something came up. You need to reshuffle.
 > "Hey, I just found out I have a work emergency this afternoon."
 >
 > "Got it. I moved the errand run to tomorrow morning and pushed the
-> report review to Thursday. The insurance deadline is still Friday
+> report review to Thursday. The deadline for task A is still Friday
 > so I kept that on Wednesday. Everything else stays."
 
 ### 4. Capture and Triage
 
 You can also use it as a quick capture tool:
 
-> "I need to get the car inspected sometime in the next month."
+> "I need to renew a library card sometime in the next month."
 >
 > "Added to Todoist with a deadline of March 21. I'll find a good
 > slot for it in next week's planning. Anything else?"
@@ -220,7 +211,7 @@ The "process email" task is dynamic — its priority and estimated duration are 
 
 The planning agent doesn't need to process your email for you — it schedules time for *you* to process it, sized appropriately based on how much has accumulated.
 
-**The paper inbox analog:** The system can't see your physical inbox, but it can track when you last told it you processed paper mail. Time since last processing serves as a rough proxy for pile size, just like email. This is tracked as a fuzzy recurring task with a short interval (every 2–3 days).
+**The paper inbox analog:** The system can't see a physical inbox, but time since it was last processed is a rough proxy for its size. It can be tracked as a fuzzy recurring task.
 
 #### 4. Planning Context MCP Server (custom — this is what you build)
 
@@ -262,7 +253,7 @@ get_task_constraints    → which tasks have seasonal/weather constraints
 ~/.planning-agent/
   values.md                     # system-maintained priorities doc
   memories.json                 # facts, observations, open threads
-  fuzzy-recurring.json          # "check spare tire every ~6 months"
+  fuzzy-recurring.json          # "test smoke alarms every ~6 months"
   scheduling_patterns.json      # learned completion, duration, deferral patterns
   conversations/
     2026-02-21.json             # daily conversation logs
@@ -273,13 +264,13 @@ get_task_constraints    → which tasks have seasonal/weather constraints
 
 ## Fuzzy Recurring Tasks
 
-Todoist handles strict recurring tasks fine ("take vitamins every morning"). What it doesn't handle is tasks with flexible intervals and seasonal constraints. These live in the planning context store.
+Todoist handles strict recurring tasks fine ("make the bed every morning"). What it doesn't handle is tasks with flexible intervals and seasonal constraints. These live in the planning context store.
 
 ```json
 [
   {
     "id": "fr_001",
-    "description": "Check spare tire pressure and condition",
+    "description": "Test the smoke alarms",
     "interval_days": 180,
     "flexibility_days": 30,
     "last_done": "2025-09-15",
@@ -289,7 +280,7 @@ Todoist handles strict recurring tasks fine ("take vitamins every morning"). Wha
   },
   {
     "id": "fr_002",
-    "description": "Clean gutters",
+    "description": "Wash the curtains",
     "interval_days": 180,
     "flexibility_days": 45,
     "last_done": "2025-10-20",
@@ -347,9 +338,8 @@ recurring tasks, and conversation history.
   and their stated values and preferences.
 - Propose a concrete schedule. Don't present options — make decisions
   and let them adjust.
-- Explain your reasoning briefly. "I scheduled the furnace call
-  Tuesday morning because you have a free window and it's been
-  deferred 4 times."
+- Explain your reasoning briefly. "I scheduled the call
+  Tuesday morning because you have a free window."
 - Respect energy patterns. Don't schedule hard tasks during known
   low-energy times.
 - Leave buffer. Don't fill every hour. People need margin.
@@ -370,11 +360,9 @@ recurring tasks, and conversation history.
 - Tasks with hard deadlines get priority over flexible ones.
 - Batch similar tasks when possible (errands together, admin together).
 - Account for travel time on tasks that require leaving the house.
-- Don't schedule tasks before 8am or after 9pm unless the user
-  has indicated otherwise.
+- Keep to the usable hours in the user's preferences.
 - Leave at least one weekend half-day unscheduled for rest/spontaneity.
-- Consult memories for location-dependent constraints (e.g., printer
-  access, what's available at home vs. office).
+- Consult memories for location-dependent constraints.
 
 ### Conversation style
 - Short responses unless they ask for detail.
@@ -388,7 +376,7 @@ recurring tasks, and conversation history.
 - After each conversation, save a summary and any new memories.
 - Update the values doc if priorities have clearly shifted.
 - Track when fuzzy recurring tasks are completed.
-- Remember stated preferences ("I hate making phone calls before noon").
+- Remember stated preferences ("no X before noon").
 
 ## Their values and priorities
 [loaded from values.md via planning context MCP]
@@ -512,7 +500,7 @@ and loaded into context at the start of each conversation.
 
 ## What This Doesn't Include (Yet)
 
-- **Work task management.** Work uses Microsoft Calendar and OneNote — a different ecosystem. The system reads your work schedule as a constraint but doesn't manage work tasks. Extending to work would require Microsoft Graph API integration and is a separate project.
+- **Work task management.** Work lives in a different ecosystem. The system reads your work schedule as a constraint but doesn't manage work tasks. Extending to work would require Microsoft Graph API integration and is a separate project.
 - **Ambient/proactive mode.** Start with you initiating conversations. Add nudges later.
 - **Email processing.** Gmail integration provides inbox signals for planning, but the system doesn't read, sort, or respond to email for you.
 - **Full behavioral inference.** The "observations" in memory are a lightweight version. Full pattern analysis comes later, if ever.
@@ -534,8 +522,8 @@ The system schedules all tasks in Todoist with dates, times, and durations. Item
 
 When there's more to do than time allows, the system uses a combination of:
 - **Hard deadlines** (non-negotiable — taxes due April 15)
-- **Values alignment** (family tasks get weight because you said family matters)
-- **Escalating urgency** (inbox at 100 emails, task deferred 6 times)
+- **Values alignment** (tasks get weight from what you said matters)
+- **Escalating urgency** (a growing inbox, a task deferred many times)
 - **User input** (when the system can't decide, it asks — but only as a last resort)
 
 There's no rigid formula. The system makes its best judgment and proposes it. You adjust. Over time, your adjustments teach it your real priorities.

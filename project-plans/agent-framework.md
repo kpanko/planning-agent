@@ -77,7 +77,7 @@ class PlanningContext:
     calendar_snapshot: str     # formatted event summary
     scheduling_patterns: str   # learned completion/duration/deferral patterns
     current_datetime: str
-    day_type: str              # "remote", "office", "weekend"
+    day_type: str              # "weekday", "weekend"
 
 # MCP servers available for mid-conversation tool calls
 todoist_mcp    = MCPServerHTTP(url="https://ai.todoist.net/mcp")

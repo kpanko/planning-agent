@@ -10,7 +10,7 @@ their system prompts.
 VISIBILITY_INSTRUCTION = """\
 When you use an observation below to inform a scheduling
 decision, name the observation explicitly in your reasoning.
-For example: "Scheduling the gutter clean Saturday morning —
+For example: "Scheduling the window clean Saturday morning —
 observation has you avoiding outdoor tasks after 5pm in fall,
 push back if wrong." This lets the user veto a bad inference
 in the moment rather than having to audit a file later.

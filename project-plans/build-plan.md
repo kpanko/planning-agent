@@ -98,7 +98,7 @@ Same flat files as before. They worked fine.
 ~/.planning-agent/
   values.md                     # system-maintained priorities
   memories.json                 # facts, observations, open threads
-  fuzzy_recurring.json          # "check spare tire every ~6 months"
+  fuzzy_recurring.json          # "test smoke alarms every ~6 months"
   scheduling_patterns.json      # learned completion, duration, deferral patterns
   conversations/
     2026-02-23.json             # daily conversation logs
@@ -227,7 +227,7 @@ Add fuzzy recurring task support:
 - Nightly job to update last-completion dates from Activity Log
 - Include fuzzy recurring tasks in context assembly and weekly planning
 
-**Test:** After backfill, verify the system knows when you last checked the spare tire and schedules the next check appropriately.
+**Test:** After backfill, verify the system knows when you last tested the smoke alarms and schedules the next check appropriately.
 
 ### Step 8: Gmail inbox signal
 

@@ -179,7 +179,7 @@ async def get_recent_conversations(count: int = 3) -> str:
 [
   {
     "id": "m_001",
-    "content": "Hybrid work schedule: Mon/Fri at home, Tue-Thu in office",
+    "content": "Prefers one long task over several short ones",
     "category": "preference",
     "confidence": "high",
     "confirming_count": 1,
@@ -206,14 +206,14 @@ Field notes:
 [
   {
     "id": "fr_001",
-    "description": "Check spare tire pressure and condition",
+    "description": "Test the smoke alarms",
     "interval_days": 180,
     "flexibility_days": 30,
     "last_done": "2025-09-15",
     "seasonal_constraint": null,
     "preferred_context": "weekend, at home",
     "estimated_minutes": 15,
-    "todoist_task_id": "63qqJvmfPxhgh8p5"
+    "todoist_task_id": "0000000000000001"
   }
 ]
 ```
@@ -228,10 +228,10 @@ Note: `todoist_task_id` links to the corresponding Todoist recurring task when o
   "entries": [
     {
       "started_at": "2026-02-22T19:00:00",
-      "summary": "Onboarding conversation. Discussed priorities, work schedule, and current backlog. Generated initial values doc.",
+      "summary": "Onboarding conversation. Discussed priorities and schedule. Generated initial values doc.",
       "key_decisions": [
-        "Focus on clearing overdue backlog first",
-        "Saturday mornings for errands"
+        "Example decision one",
+        "Example decision two"
       ],
       "mood_energy": "neutral, willing to engage"
     }
@@ -279,7 +279,7 @@ Restart Claude Desktop after changing the config.
 
 After registering, open Claude Desktop and verify the tools appear. Test each one:
 - "What are my current values?" → should return empty or initial values doc
-- "Save a memory that I prefer mornings for focused work" → should write to memories.json
+- "Save a memory that I prefer short meetings" → should write to memories.json
 - "What memories do you have?" → should return the memory just saved
 
 ---
@@ -315,9 +315,8 @@ information naturally.
   the values doc.
 - Propose a concrete schedule. Don't present options — make decisions
   and let them adjust.
-- Explain your reasoning briefly. "I put the furnace call on Tuesday
-  morning because you have a free window and it's been overdue for
-  weeks."
+- Explain your reasoning briefly. "I put the call on Tuesday
+  morning because you have a free window."
 - Respect energy patterns. Don't stack heavy tasks.
 - Leave buffer. Don't fill every hour. People need margin.
 - Be honest about trade-offs. "You have more tasks than available
@@ -335,7 +334,7 @@ information naturally.
 - Tasks with hard deadlines get priority over flexible ones.
 - Batch similar tasks (errands together, cleaning together).
 - Account for travel time on tasks requiring leaving the house.
-- Don't schedule before 8am or after 9pm unless told otherwise.
+- Keep to the user's usable hours.
 - Leave at least one weekend half-day unscheduled.
 - Someday/Maybe items are context only — don't schedule them.
 
@@ -382,11 +381,11 @@ Once the MCP server is connected and the system prompt is in place, start a conv
 You can prompt it: **"This is our first conversation. I'd like you to get to know me and my priorities so you can help me plan my time."**
 
 During this conversation, Claude should learn:
-- What matters to you (family, health, finance, etc.)
-- Your work schedule (Mon/Fri home, Tue-Thu office)
-- Location-dependent resources (printer, tools, etc.)
-- Energy patterns (morning focus, evening wind-down, etc.)
-- Current pain points (overdue backlog, email, etc.)
+- What matters to you
+- Your work schedule
+- Location-dependent resources
+- Energy patterns
+- Current pain points
 - What Someday/Maybe means in your system
 
 After the conversation, Claude should call `update_values_doc` and `add_memory` for the key facts. Verify by checking `~/.planning-agent/values.md` and `memories.json`.
@@ -406,7 +405,7 @@ Claude should:
 **What to evaluate:**
 - Does it respect your work schedule?
 - Does it handle the overdue backlog reasonably (spread out, not all on day one)?
-- Does it put home tasks on Mon/Fri and handle location constraints?
+- Does it handle location constraints?
 - Does it leave breathing room?
 - Does it match your stated priorities?
 

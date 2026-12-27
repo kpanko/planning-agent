@@ -455,14 +455,9 @@ the env var is unset or empty, the function short-circuits to
 loud, no silent fallback to `primary`.
 
 **Rationale:** Discovered 2026-05-24 during the first real Sunday
-review on prod. The user's `primary` calendar carries enough
-non-commitment events (high-frequency recurring "wake up" entries,
-auto-imported contact birthdays from people the user doesn't know
-well, placeholder events with low intent) that the agent's
-calendar context block became noise. The user follows GTD-style
-"only put things on the calendar that have to happen at a
-specific time", but `primary` is not the same set as "real
-commitments". Curating a separate Google Calendar with only the
+review on prod. A `primary` calendar can carry so many events
+that are not commitments that the agent's calendar context block
+becomes noise. Curating a separate Google Calendar with only the
 "do not schedule on top of these" events solves the noise problem
 in user-space without code-level filtering rules (title regex,
 all-day suppression, color rules, etc.) that would need ongoing

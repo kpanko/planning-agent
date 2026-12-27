@@ -84,15 +84,15 @@ omni-chat.
 Two files in `~/.planning-agent/`:
 
 - `rules.md` — load-bearing facts and constraints. Human-readable.
-  Drives decisions. Examples: "The user has ~50 hours/week of
-  nominal free time (weekends + weekday evenings)." "Hard
+  Drives decisions. Examples: "The user has N hours/week of
+  nominal free time." "Hard
   deadlines are never pushed past their due date." "Outdoor tasks
   need daylight and dry weather."
 - `observations.md` — soft inferences from extraction. Marked as
   guesses with confidence and evidence count. Hedged in any prompt
-  that uses them. Examples: "User appears to defer outdoor tasks
-  in fall (confidence: medium, observed 3×)." "Effective personal-
-  task capacity may be closer to 10 hours/week than 50 (confidence:
+  that uses them. Examples: "User appears to defer tasks of
+  kind X (confidence: medium, observed 3×)." "Effective personal-
+  task capacity may be lower than the nominal hours (confidence:
   low, 2 weeks of data)."
 
 Background extraction continues to run (cheap Haiku call after
@@ -105,8 +105,8 @@ pattern X four times — promote to a rule?"
 **Visibility-in-flow.** When the brain uses an observation to drive
 a decision, it names that observation in its reasoning, e.g.:
 
-> "Scheduling the gutter clean Saturday morning — observation has
-> you avoiding outdoor tasks after 5pm in fall, push back if wrong."
+> "Scheduling task X Saturday morning — observation has you
+> avoiding that kind of task in the evening, push back if wrong."
 
 The user vetoes in the moment. No bulk review is ever assigned.
 
@@ -128,7 +128,7 @@ Tasks deferred this way carry no special flag — they are simply
 scheduled further out. There is no separate overflow surface and
 no extra decision the user must make.
 
-Capacity is seeded from a hard rule ("~50 hours/week of nominal
+Capacity is seeded from a hard rule ("N hours/week of nominal
 free time") and refined by a soft observation that graduates over
 time ("effective personal-task capacity is closer to N hours").
 

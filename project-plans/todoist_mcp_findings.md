@@ -54,7 +54,7 @@ All of the above limitations stem from the Todoist API itself. The MCP server ex
 
 ## Implications for a Scheduling System
 
-A scheduling system that prioritizes tasks based on how long ago they were last completed — especially with fuzzy tolerance ranges — cannot rely solely on the Todoist API for this data. The gap is most severe for the tasks that matter most: low-frequency maintenance tasks (e.g., check tire pressure every 6 months, check cabin air filter every year) where knowing the exact last-completion date is critical to determining urgency.
+A scheduling system that prioritizes tasks based on how long ago they were last completed — especially with fuzzy tolerance ranges — cannot rely solely on the Todoist API for this data. The gap is most severe for the tasks that matter most: low-frequency maintenance tasks (e.g., test smoke alarms every 6 months, descale the kettle every year) where knowing the exact last-completion date is critical to determining urgency.
 
 ### Recommended Approach: External Last-Completion Tracking
 
