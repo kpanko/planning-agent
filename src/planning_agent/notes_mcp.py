@@ -26,7 +26,15 @@ PATH = "/mcp"
 
 
 def _key_path() -> Path:
-    return get_data_dir() / "mcp_key.json"
+    """The key's file, in a folder the data directory's git history
+    leaves out, so that restoring old notes cannot bring back a key
+    that was turned off."""
+    folder = get_data_dir() / "mcp"
+    folder.mkdir(exist_ok=True)
+    ignore = folder / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+    return folder / "key.json"
 
 
 def _digest(key: str) -> str:
@@ -35,8 +43,15 @@ def _digest(key: str) -> str:
 
 
 def _stored() -> dict[str, str]:
-    data = read_json(_key_path())
-    return data if isinstance(data, dict) else {}
+    """The key's record; empty, as if there were no key, when the
+    file is missing or damaged."""
+    try:
+        data = read_json(_key_path())
+    except UnicodeDecodeError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)}
 
 
 def create_key() -> str:

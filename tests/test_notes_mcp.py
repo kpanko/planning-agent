@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from typing import Any
 
 import pytest
@@ -135,7 +136,7 @@ def test_settings_makes_replaces_and_removes_the_key(client, tmp_path):
     assert created() is None
     first = client.post("/api/settings/mcp-key").json()["key"]
     assert created() is not None
-    assert first not in (tmp_path / "mcp_key.json").read_text()
+    assert first not in (tmp_path / "mcp" / "key.json").read_text()
 
     second = client.post("/api/settings/mcp-key").json()["key"]
     assert _call(client, "tools/list", {}, first).status_code == 401
@@ -144,6 +145,40 @@ def test_settings_makes_replaces_and_removes_the_key(client, tmp_path):
     assert client.delete("/api/settings/mcp-key").status_code == 200
     assert created() is None
     assert _call(client, "tools/list", {}, second).status_code == 401
+
+
+def test_only_the_allowed_account_manages_the_key(client, monkeypatch):
+    _sign_in(client)
+    monkeypatch.setattr(
+        "planning_agent.auth.ALLOWED_GOOGLE_EMAIL", "new@example.com"
+    )
+    assert client.post("/api/settings/mcp-key").status_code == 403
+    assert client.delete("/api/settings/mcp-key").status_code == 403
+
+
+@pytest.mark.parametrize(
+    "damaged", [b"\xff\xfe", b"[]", b'{"sha256": 5}', b"{"]
+)
+def test_a_damaged_key_file_is_no_key(client, tmp_path, damaged):
+    key = notes_mcp.create_key()
+    (tmp_path / "mcp" / "key.json").write_bytes(damaged)
+    assert _call(client, "tools/list", {}, key).status_code == 401
+    _sign_in(client)
+    assert client.get("/api/settings/state").status_code == 200
+
+
+def test_the_notes_history_leaves_the_key_out(client, tmp_path):
+    notes_mcp.create_key()
+    write_rules("- r\n")
+    tracked = subprocess.run(
+        ["git", "ls-files"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert "rules.md" in tracked
+    assert not [f for f in tracked if f.startswith("mcp")]
 
 
 @pytest.mark.anyio

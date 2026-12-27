@@ -403,11 +403,23 @@
       off.style.display = created ? "" : "none";
     }
     show(mcp.key_created);
+    // One request at a time, so that a late answer cannot show a
+    // key that no longer works.
+    async function send(method) {
+      make.disabled = off.disabled = true;
+      try {
+        return await api(method, "/api/settings/mcp-key");
+      } catch (_) {
+        return { status: 0, data: null };
+      } finally {
+        make.disabled = off.disabled = false;
+      }
+    }
     make.addEventListener("click", async () => {
       if (off.style.display === "" && !confirm(
         "Make a new key? The one Claude has now stops working."
       )) return;
-      const res = await api("POST", "/api/settings/mcp-key");
+      const res = await send("POST");
       if (res.status !== 200) {
         toast("Could not make a key", true);
         return;
@@ -440,7 +452,7 @@
     off.addEventListener("click", async () => {
       if (!confirm("Turn off Claude's access to your notes?"))
         return;
-      const res = await api("DELETE", "/api/settings/mcp-key");
+      const res = await send("DELETE");
       if (res.status !== 200) {
         toast("Could not turn it off", true);
         return;
@@ -455,7 +467,9 @@
       el("div", {
         textContent: "In Claude, add a custom connector with this "
           + "address, choose API key, and send it as "
-          + "\"Authorization: Bearer\".",
+          + "\"Authorization: Bearer\". If it asks for request "
+          + "headers instead, add an authorization header with "
+          + "the word Bearer, a space, and the key.",
       }),
       shown,
       el("div", { className: "row" }, [make, off]),
