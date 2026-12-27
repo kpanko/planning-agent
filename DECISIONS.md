@@ -330,3 +330,34 @@ one (`session_id` in the conversation file).
 **Limits:** The chat belongs to the mode, not to an account, as the
 app has one user. After changing the allowed account, or switching
 between Todoist and Nudge, tap "New session".
+
+## Claude reads the planning notes over MCP
+
+**Decision (2026-12-27, owner's choice):** The owner is trying the
+weekly review in Claude itself, with Nudge's planning skills. Those are
+generic; what is personal stays in this app's data directory. So the
+web app serves the existing `planning_context` tools at `/mcp`, on the
+same files the chat here uses, and both can be compared on the same
+notes.
+
+**Access:** one key, made, replaced and turned off under "Connect
+Claude" on the Settings page, so no Fly secret has to be set by hand.
+Only its hash is kept, in `mcp/`, which the
+history leaves out, so restoring old notes cannot revive a key. The web session does not open
+`/mcp`. With no key, everything is refused.
+
+**Safeguards:** reading tools are marked read-only, so Claude can be set
+to ask before the others. The three tools that replace a whole document
+refuse an empty one. Writes are committed in the data directory, so
+"Change history" shows what Claude changed. The deployed image had no
+git, so it kept no history until now; the Dockerfile installs it.
+
+**Limits:** two sessions that write the same document at the same time
+can overwrite each other; the last one wins, and the first may not be
+in the history. A write whose commit fails still succeeds, with a
+warning in the log. Rules changed over `/mcp` also steer the nightly
+replan, which is off.
+
+**Alternatives considered:** Moving the notes into Nudge now: a larger
+change to this app, for a trial. If this app is retired, the notes move
+there first.

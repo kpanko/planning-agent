@@ -28,7 +28,9 @@ from planning_context.storage import (
     git_show,
 )
 
-from .auth import require_session_api
+from . import notes_mcp
+from .auth import check_allowed_email, require_session_api
+from .config import BASE_URL
 
 router = APIRouter(
     prefix="/api/settings",
@@ -141,8 +143,33 @@ async def get_state() -> JSONResponse:
             "legacy_memories_present": _has_legacy_memories(
                 data_dir
             ),
+            "mcp": {
+                "url": BASE_URL + notes_mcp.PATH,
+                "key_created": notes_mcp.key_created(),
+            },
         }
     )
+
+
+def _owner(email: str = Depends(require_session_api)) -> None:
+    """A session outlives a change of the allowed account; a key
+    would outlive the session too, so the account is checked."""
+    check_allowed_email(email)
+
+
+@router.post("/mcp-key", dependencies=[Depends(_owner)])
+async def create_mcp_key() -> JSONResponse:
+    """A new key for Claude's connection; the old one stops working."""
+    return JSONResponse(
+        {"key": notes_mcp.create_key()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.delete("/mcp-key", dependencies=[Depends(_owner)])
+async def delete_mcp_key() -> JSONResponse:
+    notes_mcp.remove_key()
+    return JSONResponse({"ok": True})
 
 
 @router.put("/doc/{name}")

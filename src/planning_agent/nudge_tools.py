@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, MCPToolsetClient, ToolResult
 
+from pydantic_ai.toolsets import AbstractToolset
+
 from .reschedule_guard import refuse_reschedule
 
 if TYPE_CHECKING:
@@ -36,6 +38,10 @@ READ_ONLY_TOOLS = frozenset({
     "find_tasks_by_date",
     "get_projects",
 })
+
+# Nudge offers its planning guide to other Claude clients. The prompts
+# here already say how to plan, so the agent does not see it.
+HIDDEN_TOOLS = frozenset({"get_planning_guide"})
 
 CANCELLED = "Cancelled by user."
 
@@ -264,6 +270,14 @@ def build_nudge_toolset(
     )
 
 
+def without_hidden_tools(
+    toolset: AbstractToolset[Any],
+) -> AbstractToolset[Any]:
+    return toolset.filtered(
+        lambda _ctx, tool: tool.name not in HIDDEN_TOOLS
+    )
+
+
 def register_nudge_tools(
     agent: Agent[PlanningContext, str],
     confirm: ConfirmFn,
@@ -282,11 +296,13 @@ def register_nudge_tools(
     @agent.toolset(per_run_step=False, id="nudge")
     def _nudge(  # pyright: ignore[reportUnusedFunction]
         ctx: RunContext[PlanningContext],
-    ) -> MCPToolset[Any]:
+    ) -> AbstractToolset[Any]:
         del ctx
-        return build_nudge_toolset(
-            confirm,
-            debug_fn,
-            client=mcp_url(base_url),
-            token=token,
+        return without_hidden_tools(
+            build_nudge_toolset(
+                confirm,
+                debug_fn,
+                client=mcp_url(base_url),
+                token=token,
+            )
         )

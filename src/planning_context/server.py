@@ -8,6 +8,7 @@ import json
 import logging
 import sys
 from fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 from . import (
     conversations,
@@ -53,11 +54,20 @@ def _setup_logging() -> None:
 
 server = FastMCP("planning-context")
 
+# Lets a client ask the user before the other tools, which write.
+_READ_ONLY = ToolAnnotations(readOnlyHint=True)
+
+_REFUSED_EMPTY = (
+    "Error: nothing was saved. The new content is empty and would"
+    " erase the document. Send the whole document with your change"
+    " made."
+)
+
 
 # --- Values tools ---
 
 
-@server.tool()
+@server.tool(annotations=_READ_ONLY)
 async def get_values_doc() -> str:
     """Get the user's current values and priorities document.
 
@@ -80,13 +90,15 @@ async def update_values_doc(content: str) -> str:
     Content should be markdown text.
     """
     logger.debug("Tool called: update_values_doc (%d chars)", len(content))
+    if not content.strip() and values.read_values().strip():
+        return _REFUSED_EMPTY
     return values.write_values(content)
 
 
 # --- Rules tools ---
 
 
-@server.tool()
+@server.tool(annotations=_READ_ONLY)
 async def get_rules() -> str:
     """Get the user's current rules document.
 
@@ -110,13 +122,15 @@ async def update_rules(content: str) -> str:
     logger.debug(
         "Tool called: update_rules (%d chars)", len(content)
     )
+    if not content.strip() and rules.read_rules().strip():
+        return _REFUSED_EMPTY
     return rules.write_rules(content)
 
 
 # --- Observations tools ---
 
 
-@server.tool()
+@server.tool(annotations=_READ_ONLY)
 async def get_observations() -> str:
     """Get the user's current observations document.
 
@@ -142,6 +156,8 @@ async def update_observations(content: str) -> str:
         "Tool called: update_observations (%d chars)",
         len(content),
     )
+    if not content.strip() and observations.read_observations().strip():
+        return _REFUSED_EMPTY
     return observations.write_observations(content)
 
 
@@ -161,7 +177,7 @@ async def save_conversation_summary(summary: str) -> str:
     return conversations.save_summary(summary)
 
 
-@server.tool()
+@server.tool(annotations=_READ_ONLY)
 async def get_recent_conversations(count: int = 3) -> str:
     """Get summaries of the most recent conversations.
 
@@ -202,7 +218,7 @@ async def add_fuzzy_recurring_task(
     return f"Fuzzy recurring task added: {t['id']} — {t['name']}"
 
 
-@server.tool()
+@server.tool(annotations=_READ_ONLY)
 async def get_fuzzy_recurring_task(task_id: str) -> str:
     """Get a fuzzy recurring task by ID.
 
@@ -252,7 +268,7 @@ async def remove_fuzzy_recurring_task(task_id: str) -> str:
     return f"Fuzzy recurring task {task_id} removed."
 
 
-@server.tool()
+@server.tool(annotations=_READ_ONLY)
 async def get_due_soon_fuzzy(days_ahead: int = 14) -> str:
     """Get fuzzy recurring tasks due within days_ahead days.
 

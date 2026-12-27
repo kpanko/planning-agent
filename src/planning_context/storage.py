@@ -67,7 +67,9 @@ def _ensure_git(data_dir: Path) -> None:
         _git(data_dir, "config", "user.email", "planning-agent@local")
         _git(data_dir, "config", "user.name", "Planning Agent")
         gitignore = data_dir / ".gitignore"
-        gitignore.write_text("*.log\n", encoding="utf-8")
+        gitignore.write_text(
+            "*.log\ngoogle_credentials.json\n", encoding="utf-8"
+        )
         _git(data_dir, "add", "-A")
         _git(data_dir, "commit", "-m", "init: create data directory")
         logger.info("Git repo initialized in %s", data_dir)
