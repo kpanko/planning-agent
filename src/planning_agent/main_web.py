@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,7 @@ import logfire
 
 from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.routing import Route
 
 from .chat_session import BuildCtxFn, CreateAgentFn, open_session
 from .config import DEBUG_MODE
@@ -35,6 +38,7 @@ from .context import (
     CALENDAR_NOT_CONNECTED,
 )
 from .extraction import run_extraction
+from .notes_mcp import PATH as MCP_PATH, notes_mcp
 from .replan_today import build_today_context, create_today_agent
 from .settings_api import router as settings_router
 from .sunday_review import build_sunday_context, create_sunday_agent
@@ -50,9 +54,17 @@ logfire.configure(
 )
 logfire.instrument_pydantic_ai()
 
-app = FastAPI(title="Planning Agent")
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    async with notes_mcp.lifespan():
+        yield
+
+
+app = FastAPI(title="Planning Agent", lifespan=_lifespan)
 logfire.instrument_fastapi(app)
 app.include_router(settings_router)
+app.router.routes.append(Route(MCP_PATH, endpoint=notes_mcp))
 
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,9 @@ from planning_context.storage import (
     git_show,
 )
 
+from . import notes_mcp
 from .auth import require_session_api
+from .config import BASE_URL
 
 router = APIRouter(
     prefix="/api/settings",
@@ -141,8 +143,27 @@ async def get_state() -> JSONResponse:
             "legacy_memories_present": _has_legacy_memories(
                 data_dir
             ),
+            "mcp": {
+                "url": BASE_URL + notes_mcp.PATH,
+                "key_created": notes_mcp.key_created(),
+            },
         }
     )
+
+
+@router.post("/mcp-key")
+async def create_mcp_key() -> JSONResponse:
+    """A new key for Claude's connection; the old one stops working."""
+    return JSONResponse(
+        {"key": notes_mcp.create_key()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.delete("/mcp-key")
+async def delete_mcp_key() -> JSONResponse:
+    notes_mcp.remove_key()
+    return JSONResponse({"ok": True})
 
 
 @router.put("/doc/{name}")

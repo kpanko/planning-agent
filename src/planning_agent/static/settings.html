@@ -386,6 +386,86 @@
     );
   }
 
+  // the connection that lets Claude read and update the notes
+  function claudeSection(mcp) {
+    const status = el("div", {});
+    const shown = el("div", {});
+    const make = el("button", { className: "act" });
+    const off = el("button", {
+      className: "act danger", textContent: "Turn off",
+    });
+    function show(created) {
+      status.textContent = created
+        ? `On. Key made ${created.slice(0, 10)}.`
+        : "Off. Make a key to let Claude read and update "
+          + "your planning notes.";
+      make.textContent = created ? "Make a new key" : "Make a key";
+      off.style.display = created ? "" : "none";
+    }
+    show(mcp.key_created);
+    make.addEventListener("click", async () => {
+      if (off.style.display === "" && !confirm(
+        "Make a new key? The one Claude has now stops working."
+      )) return;
+      const res = await api("POST", "/api/settings/mcp-key");
+      if (res.status !== 200) {
+        toast("Could not make a key", true);
+        return;
+      }
+      show(new Date().toISOString());
+      const key = el("input", {
+        type: "text", readOnly: true, value: res.data.key,
+        className: "grow",
+      });
+      key.setAttribute("aria-label", "Key");
+      const copy = el("button", {
+        className: "act", textContent: "Copy key",
+      });
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(res.data.key);
+          toast("Key copied");
+        } catch (_) {
+          key.select();
+          toast("Copy it from the box", true);
+        }
+      });
+      shown.replaceChildren(
+        el("div", {
+          textContent: "Copy this key now. It is not shown again.",
+        }),
+        el("div", { className: "row" }, [key, copy]),
+      );
+    });
+    off.addEventListener("click", async () => {
+      if (!confirm("Turn off Claude's access to your notes?"))
+        return;
+      const res = await api("DELETE", "/api/settings/mcp-key");
+      if (res.status !== 200) {
+        toast("Could not turn it off", true);
+        return;
+      }
+      shown.replaceChildren();
+      show(null);
+      toast("Turned off");
+    });
+    const body = el("div", { className: "section-body" }, [
+      status,
+      el("div", { textContent: `Address: ${mcp.url}` }),
+      el("div", {
+        textContent: "In Claude, add a custom connector with this "
+          + "address, choose API key, and send it as "
+          + "\"Authorization: Bearer\".",
+      }),
+      shown,
+      el("div", { className: "row" }, [make, off]),
+    ]);
+    return el(
+      "details", { className: "section" },
+      [el("summary", {}, ["Connect Claude"]), body]
+    );
+  }
+
   // legacy memories
   function legacySection() {
     const body = el("div", { className: "section-body" }, [
@@ -465,6 +545,7 @@
     root.appendChild(fuzzySection(s.fuzzy));
     root.appendChild(conversationsSection(s.conversations));
     root.appendChild(deferralSection(s.deferral_counts));
+    root.appendChild(claudeSection(s.mcp));
     if (s.legacy_memories_present) {
       root.appendChild(legacySection());
     }
